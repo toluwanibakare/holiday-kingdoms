@@ -1,0 +1,224 @@
+// Shared types and message protocol between the Holiday Kingdoms client and server.
+// The server is the authority for all scoring. The client never trusts its own score.
+
+export type GameKind =
+  | 'holiday-trivia'
+  | 'naija-trivia'
+  | 'word-scramble'
+  | 'memory'
+  | 'ball-pool'
+  | 'ludo'
+  | 'whot'
+  | 'scrabble'
+  | 'ayo';
+
+export const GAME_KINDS: GameKind[] = [
+  'holiday-trivia',
+  'naija-trivia',
+  'word-scramble',
+  'memory',
+  'ball-pool',
+  'ludo',
+  'whot',
+  'scrabble',
+  'ayo',
+];
+
+export const GAME_NAMES: Record<GameKind, string> = {
+  'holiday-trivia': 'Holiday Trivia',
+  'naija-trivia': 'Naija Trivia',
+  'word-scramble': 'Word Scramble',
+  memory: 'Memory Match',
+  'ball-pool': 'Ball Pool',
+  ludo: 'Naija Ludo',
+  whot: 'Naija Whot',
+  scrabble: 'Scrabble',
+  ayo: 'Ayo',
+};
+
+export const GAME_PAYS: Record<GameKind, 'coins' | 'bricks'> = {
+  'holiday-trivia': 'coins',
+  'naija-trivia': 'coins',
+  'word-scramble': 'bricks',
+  memory: 'coins',
+  'ball-pool': 'coins',
+  ludo: 'bricks',
+  whot: 'coins',
+  scrabble: 'bricks',
+  ayo: 'coins',
+};
+
+export type PowerKind = 'shield' | 'double-coins' | 'brick-bonus' | 'freeze';
+
+export const POWER_NAMES: Record<PowerKind, string> = {
+  shield: 'Shield',
+  'double-coins': 'Double Coins',
+  'brick-bonus': 'Brick Bonus',
+  freeze: 'Freeze',
+};
+
+export const POWER_DESCS: Record<PowerKind, string> = {
+  shield: 'Blocks the next steal against your kingdom.',
+  'double-coins': 'Your next earn round pays double coins.',
+  'brick-bonus': 'Adds 20 bricks to your kingdom right away.',
+  freeze: 'Pick a rival. They cannot duel anyone for one round.',
+};
+
+export const POWER_ICONS: Record<PowerKind, string> = {
+  shield: '🛡️',
+  'double-coins': '🪙',
+  'brick-bonus': '🧱',
+  freeze: '❄️',
+};
+
+export interface BuildingDef {
+  id: string;
+  name: string;
+  icon: string;
+  coins: number;
+  bricks: number;
+  points: number;
+  desc: string;
+}
+
+export const BUILDINGS: BuildingDef[] = [
+  { id: 'cottage', name: 'Cottage', icon: '🏠', coins: 10, bricks: 0, points: 5, desc: 'A cosy little home.' },
+  { id: 'bakery', name: 'Bakery', icon: '🥖', coins: 25, bricks: 10, points: 10, desc: 'Fresh bread for the kingdom.' },
+  { id: 'market', name: 'Market', icon: '🏪', coins: 40, bricks: 20, points: 15, desc: 'Earns 5 extra coins every round.' },
+  { id: 'tower', name: 'Tower', icon: '🗼', coins: 50, bricks: 30, points: 20, desc: 'Halves what a duel can steal from you.' },
+  { id: 'castle', name: 'Castle', icon: '🏰', coins: 100, bricks: 60, points: 40, desc: 'The crown jewel of your kingdom.' },
+];
+
+export const KINGDOM_COLORS = [
+  { id: 'red', name: 'Crimson', hex: '#c0392b' },
+  { id: 'green', name: 'Pine', hex: '#1e7d46' },
+  { id: 'gold', name: 'Gold', hex: '#d4a017' },
+  { id: 'blue', name: 'Frost', hex: '#2e6fb0' },
+  { id: 'purple', name: 'Plum', hex: '#7d3c98' },
+  { id: 'teal', name: 'Teal', hex: '#148f77' },
+  { id: 'orange', name: 'Ember', hex: '#ca6f1e' },
+  { id: 'pink', name: 'Rose', hex: '#c0507a' },
+];
+
+export const KINGDOM_EMBLEMS = ['🎄', '🎅', '⛄', '🦌', '⭐', '🔔', '🎁', '🕯️'];
+
+export interface PlayerPublic {
+  id: string;
+  name: string;
+  color: string;
+  emblem: string;
+  isHost: boolean;
+  connected: boolean;
+  coins: number;
+  bricks: number;
+  buildings: Record<string, number>;
+  buildingPoints: number;
+  kingdomPoints: number;
+  duelWins: number;
+  powers: PowerKind[];
+  allyId: string | null;
+  frozenUntilRound: number;
+  duelCooldownUntil: number;
+  doubleCoinsArmed: boolean;
+  roundScore: number;
+  roundDone: boolean;
+  giftedThisRound: boolean;
+}
+
+export interface GiftBag {
+  coins: number;
+  bricks: number;
+  power: PowerKind | null;
+  reason: string;
+}
+
+export interface TriviaQuestion {
+  q: string;
+  options: string[];
+  answer: number;
+}
+
+export type Phase = 'lobby' | 'earn' | 'build' | 'ended';
+
+export interface DuelState {
+  id: string;
+  challengerId: string;
+  targetId: string;
+  status: 'pending' | 'active' | 'done';
+  questions: TriviaQuestion[];
+  questionIndex: number;
+  questionEndsAt: number;
+  answers: Record<string, { correct: boolean; ms: number }[]>;
+  winnerId: string | null;
+  stolen: number;
+}
+
+export interface RoomPublic {
+  code: string;
+  phase: Phase;
+  round: number;
+  roundTotal: number;
+  roundGame: GameKind | null;
+  roundEndsAt: number;
+  buildEndsAt: number;
+  players: PlayerPublic[];
+  winnerId: string | null;
+  duel: DuelState | null;
+  pendingDuel: { id: string; challengerId: string; targetId: string; expiresAt: number } | null;
+  allyInvites: { id: string; fromId: string; toId: string; expiresAt: number }[];
+  log: string[];
+}
+
+// Per-player private round payloads, sent only to that player.
+export type RoundPrivate =
+  | { game: 'holiday-trivia' | 'naija-trivia'; questions: TriviaQuestion[]; questionIndex: number; questionEndsAt: number }
+  | { game: 'word-scramble'; words: { scrambled: string; solved: boolean }[] }
+  | { game: 'memory'; cards: string[] }
+  | { game: 'ball-pool' }
+  | { game: 'ludo'; position: number; finished: boolean; lastRoll: number | null }
+  | { game: 'whot'; hand: WhotCard[]; topCard: WhotCard; marketCount: number; canPlay: boolean }
+  | { game: 'scrabble'; tiles: string[]; words: { word: string; points: number }[] }
+  | { game: 'ayo'; pits: number[]; store: number }
+  | null;
+
+export interface WhotCard {
+  id: string;
+  shape: string;
+  num: number;
+}
+
+// ---- Client to server ----
+export type ClientMsg =
+  | { type: 'create-room'; name: string; color: string; emblem: string }
+  | { type: 'join-room'; code: string; name: string; color: string; emblem: string }
+  | { type: 'leave-room' }
+  | { type: 'start-game' }
+  | { type: 'end-game' }
+  | { type: 'rematch' }
+  | { type: 'trivia-answer'; q: number; answer: number }
+  | { type: 'scramble-answer'; scrambled: string; guess: string }
+  | { type: 'memory-match'; a: number; b: number }
+  | { type: 'ball-pool-result'; balls: number }
+  | { type: 'ludo-roll' }
+  | { type: 'whot-play'; cardId: string; callShape?: string }
+  | { type: 'whot-draw' }
+  | { type: 'scrabble-word'; word: string }
+  | { type: 'ayo-move'; pit: number }
+  | { type: 'buy'; building: string }
+  | { type: 'duel-challenge'; targetId: string }
+  | { type: 'duel-accept'; duelId: string }
+  | { type: 'duel-decline'; duelId: string }
+  | { type: 'duel-answer'; q: number; answer: number }
+  | { type: 'ally-invite'; targetId: string }
+  | { type: 'ally-accept'; inviteId: string }
+  | { type: 'ally-decline'; inviteId: string }
+  | { type: 'ally-break' }
+  | { type: 'ally-gift'; amount: number }
+  | { type: 'use-power'; power: PowerKind; targetId?: string };
+
+// ---- Server to client ----
+export type ServerMsg =
+  | { type: 'state'; room: RoomPublic | null; youId: string | null; roundPrivate: RoundPrivate }
+  | { type: 'gift-bag'; bag: GiftBag }
+  | { type: 'error'; message: string }
+  | { type: 'round-result'; game: GameKind; results: { playerId: string; name: string; score: number; coins: number; bricks: number; winner: boolean }[] };
