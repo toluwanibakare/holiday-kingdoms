@@ -3,7 +3,24 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ClientMsg, GiftBag, PlayerPublic, PowerKind, RoomPublic } from '../shared/types';
 import { BUILDINGS, POWER_DESCS, POWER_ICONS, POWER_NAMES } from '../shared/types';
+import { playSfx, useAudio } from './audio';
 import { useNow } from './ws';
+
+// ---- Sound on/off toggle. Melody loops in the background, user can mute it. ----
+export function SoundToggle({ className = '' }: { className?: string }) {
+  const { muted, toggleMute } = useAudio();
+  return (
+    <button
+      onClick={toggleMute}
+      aria-pressed={muted}
+      aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+      title={muted ? 'Sound off' : 'Sound on'}
+      className={`inline-flex items-center gap-1 rounded-full bg-black/30 px-2.5 py-1 text-sm font-bold text-white backdrop-blur-sm active:scale-95 ${className}`}>
+      <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
+      <span className="hidden sm:inline">{muted ? 'Muted' : 'Sound'}</span>
+    </button>
+  );
+}
 
 // ---- Lightweight canvas snowfall. About 60 flakes, cheap on phones. ----
 export function Snowfall({ density = 60 }: { density?: number }) {
@@ -119,7 +136,7 @@ export function GiftBagModal({ bag, onClose }: { bag: GiftBag; onClose: () => vo
         <h2 className="mt-2 text-2xl font-black text-[#0b3d2e]">Santa brought a gift bag</h2>
         <p className="mt-1 text-sm text-[#5b6b62]">{bag.reason}</p>
         {!opened ? (
-          <button onClick={() => setOpened(true)}
+          <button onClick={() => { setOpened(true); playSfx('gift'); }}
             className="mt-5 w-full rounded-2xl bg-[#c0392b] py-3 text-lg font-bold text-white shadow-lg active:scale-95">
             Open the bag
           </button>
@@ -333,6 +350,12 @@ export function DuelOverlay({ room, you, send }: { room: RoomPublic; you: Player
   const t = useNow(250);
   const pending = room.pendingDuel;
   const duel = room.duel;
+  const done = duel && duel.status === 'done' && (duel.challengerId === you.id || duel.targetId === you.id);
+  const doneKey = done ? `${duel.id}:${duel.winnerId}` : null;
+  useEffect(() => {
+    if (done && duel) playSfx(duel.winnerId === you.id ? 'win' : 'lose');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doneKey]);
 
   if (pending && pending.targetId === you.id) {
     const challenger = room.players.find((p) => p.id === pending.challengerId);

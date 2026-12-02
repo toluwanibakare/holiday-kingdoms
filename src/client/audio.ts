@@ -1,0 +1,327 @@
+// Festive audio for Holiday Kingdoms.
+// A looping Jingle Bells tune and a set of short Christmas jingles, all
+// synthesised in the browser with the Web Audio API. Nothing is downloaded, so
+// it stays light, works offline and ships no audio assets.
+//
+// Browsers block sound until the first user gesture, so the engine stays asleep
+// until unlock() is called (the app calls it on the first tap or key press).
+import { useSyncExternalStore } from 'react';
+
+type Note = string; // "C4", "F#5", or "R" for a rest
+type Step = [Note, number]; // note and duration in beats
+
+const SEMITONES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+function freqOf(name: Note): number {
+  const m = /^([A-G])(#|b)?(-?\d+)$/.exec(name);
+  if (!m) return 0;
+  const accidental = m[2] ?? '';
+  let semi = SEMITONES[m[1]];
+  if (accidental === '#') semi += 1;
+  if (accidental === 'b') semi -= 1;
+  const midi = (Number(m[3]) + 1) * 12 + semi;
+  return 440 * 2 ** ((midi - 69) / 12);
+}
+
+// Jingle Bells (chorus). Public domain. Quarter note is one beat.
+const JINGLE_BELLS: Step[] = [
+  ['E4', 1], ['E4', 1], ['E4', 2],
+  ['E4', 1], ['E4', 1], ['E4', 2],
+  ['E4', 1], ['G4', 1], ['C4', 1], ['D4', 1], ['E4', 4],
+  ['F4', 1], ['F4', 1], ['F4', 1], ['F4', 1],
+  ['F4', 1], ['E4', 1], ['E4', 1], ['E4', 1],
+  ['E4', 1], ['D4', 1], ['D4', 1], ['E4', 1], ['D4', 2], ['G4', 2],
+  ['E4', 1], ['E4', 1], ['E4', 2],
+  ['E4', 1], ['E4', 1], ['E4', 2],
+  ['E4', 1], ['G4', 1], ['C4', 1], ['D4', 1], ['E4', 4],
+  ['F4', 1], ['F4', 1], ['F4', 1], ['F4', 1],
+  ['F4', 1], ['E4', 1], ['E4', 1], ['E4', 1],
+  ['G4', 1], ['G4', 1], ['F4', 1], ['D4', 1], ['C4', 4],
+];
+const JINGLE_BELLS_BPM = 138;
+
+export type SfxName = 'gift' | 'coin' | 'buy' | 'win' | 'lose' | 'join' | 'round' | 'click' | 'error';
+
+// Short one-shot jingles, played on top of the looping tune.
+const SFX: Record<SfxName, Step[]> = {
+  gift: [['C5', 1], ['E5', 1], ['G5', 1], ['C6', 2]],
+  coin: [['E5', 0.5], ['B5', 0.6]],
+  buy: [['G4', 1], ['C5', 1], ['E5', 1.6]],
+  win: [['C5', 1], ['E5', 1], ['G5', 1], ['C6', 2.5]],
+  lose: [['E5', 1], ['C5', 1], ['A4', 1.6]],
+  join: [['G5', 0.5], ['C6', 0.9]],
+  round: [['C5', 0.5], ['E5', 0.5], ['G5', 1]],
+  click: [['A5', 0.4]],
+  error: [['D4', 1], ['D4', 1]],
+};
+const SFX_BPM = 240;
+
+class AudioEngine {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private musicGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
+  private timer: number | null = null;
+  private nextNoteTime = 0;
+  private nextBeatTime = 0;
+  private beatsElapsed = 0;
+  private step = 0;
+  private muted = false;
+  private unlocked = false;
+  private listeners = new Set<() => void>();
+
+  constructor() {
+    if (typeof localStorage !== 'undefined') {
+      this.muted = localStorage.getItem('hk-muted') === '1';
+    }
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  subscribe = (cb: () => void): (() => void) => {
+    this.listeners.add(cb);
+    return () => {
+      this.listeners.delete(cb);
+    };
+  };
+
+  private emit(): void {
+    for (const l of this.listeners) l();
+  }
+
+  private ensure(): AudioContext | null {
+    if (this.ctx) return this.ctx;
+    if (typeof window === 'undefined') return null;
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return null;
+    const ctx = new Ctx();
+    const master = ctx.createGain();
+    const music = ctx.createGain();
+    const sfx = ctx.createGain();
+    music.gain.value = 0.5;
+    sfx.gain.value = 0.9;
+    master.gain.value = this.muted ? 0 : 1;
+    music.connect(master);
+    sfx.connect(master);
+    master.connect(ctx.destination);
+    this.ctx = ctx;
+    this.master = master;
+    this.musicGain = music;
+    this.sfxGain = sfx;
+
+    // White noise used for the sleigh bell shimmer under the tune.
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.2), ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    this.noise = buf;
+    return ctx;
+  }
+
+  // Called on the first user gesture. Resumes the context and starts the tune.
+  unlock(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    this.unlocked = true;
+    if (ctx.state === 'suspended') void ctx.resume();
+    if (!this.muted) this.startMusic();
+  }
+
+  setMuted(m: boolean): void {
+    this.muted = m;
+    try {
+      localStorage.setItem('hk-muted', m ? '1' : '0');
+    } catch {
+      // Storage can be blocked; the toggle still works for this session.
+    }
+    if (m) {
+      this.stopMusic();
+      if (this.ctx && this.master) this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+    } else {
+      const ctx = this.ensure();
+      if (ctx && this.master) {
+        this.master.gain.setValueAtTime(1, ctx.currentTime);
+      }
+      if (this.unlocked && ctx) {
+        if (ctx.state === 'suspended') void ctx.resume();
+        this.startMusic();
+      }
+    }
+    this.emit();
+  }
+
+  private startMusic(): void {
+    const ctx = this.ensure();
+    if (!ctx || this.muted || this.timer !== null) return;
+    if (ctx.state === 'suspended') void ctx.resume();
+    this.nextNoteTime = ctx.currentTime + 0.1;
+    this.nextBeatTime = this.nextNoteTime;
+    this.beatsElapsed = 0;
+    this.step = 0;
+    this.timer = window.setInterval(this.tick, 25);
+    this.tick();
+  }
+
+  private stopMusic(): void {
+    if (this.timer !== null) {
+      window.clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  // Look-ahead scheduler: queue notes slightly before they are due so timing
+  // stays steady even when the main thread is busy rendering the game.
+  private tick = (): void => {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicGain) return;
+    const spb = 60 / JINGLE_BELLS_BPM;
+    const ahead = ctx.currentTime + 0.25;
+
+    while (this.nextBeatTime < ahead) {
+      this.sleighTick(this.nextBeatTime);
+      this.nextBeatTime += spb;
+    }
+
+    while (this.nextNoteTime < ahead) {
+      const [note, durBeats] = JINGLE_BELLS[this.step];
+      const dur = durBeats * spb;
+      if (note !== 'R') {
+        const f = freqOf(note);
+        this.bell(f, this.nextNoteTime, dur * 1.05, 0.16);
+        if (Math.floor(this.beatsElapsed + 0.001) % 4 === 0) {
+          this.bass(f / 2, this.nextNoteTime, spb * 3.5);
+        }
+      }
+      this.beatsElapsed += durBeats;
+      this.nextNoteTime += dur;
+      this.step = (this.step + 1) % JINGLE_BELLS.length;
+    }
+  };
+
+  private bell(freq: number, t: number, dur: number, peak: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicGain) return;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.25, dur));
+    const o1 = ctx.createOscillator();
+    o1.type = 'triangle';
+    o1.frequency.value = freq;
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = freq * 2.01;
+    o2.detune.value = 4;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.4;
+    o2.connect(g2);
+    g2.connect(g);
+    o1.connect(g);
+    g.connect(this.musicGain);
+    o1.start(t);
+    o2.start(t);
+    o1.stop(t + dur + 0.15);
+    o2.stop(t + dur + 0.15);
+  }
+
+  private bass(freq: number, t: number, dur: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicGain) return;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.09, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    g.connect(this.musicGain);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  private sleighTick(t: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicGain || !this.noise) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 6500;
+    bp.Q.value = 0.7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.045, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.musicGain);
+    src.start(t);
+    src.stop(t + 0.12);
+  }
+
+  playSfx(name: SfxName): void {
+    const ctx = this.ensure();
+    if (!ctx || this.muted || !this.sfxGain) return;
+    if (ctx.state === 'suspended') void ctx.resume();
+    const spb = 60 / SFX_BPM;
+    let t = ctx.currentTime + 0.01;
+    for (const [note, durBeats] of SFX[name]) {
+      const dur = durBeats * spb;
+      if (note !== 'R') this.chime(freqOf(note), t, dur);
+      t += dur;
+    }
+  }
+
+  private chime(freq: number, t: number, dur: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxGain) return;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.22, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.18, dur * 1.4));
+    const o1 = ctx.createOscillator();
+    o1.type = 'triangle';
+    o1.frequency.value = freq;
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = freq * 2.76;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.25;
+    o2.connect(g2);
+    g2.connect(g);
+    o1.connect(g);
+    g.connect(this.sfxGain);
+    o1.start(t);
+    o2.start(t);
+    o1.stop(t + dur + 0.3);
+    o2.stop(t + dur + 0.3);
+  }
+}
+
+const engine = new AudioEngine();
+
+export function playSfx(name: SfxName): void {
+  engine.playSfx(name);
+}
+
+export function unlockAudio(): void {
+  engine.unlock();
+}
+
+export interface AudioControls {
+  muted: boolean;
+  toggleMute: () => void;
+  setMuted: (m: boolean) => void;
+}
+
+export function useAudio(): AudioControls {
+  const muted = useSyncExternalStore(engine.subscribe, () => engine.isMuted(), () => false);
+  return {
+    muted,
+    toggleMute: () => engine.setMuted(!engine.isMuted()),
+    setMuted: (m: boolean) => engine.setMuted(m),
+  };
+}

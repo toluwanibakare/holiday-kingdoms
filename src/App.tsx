@@ -1,9 +1,10 @@
 // Holiday Kingdoms app root.
 // Snowy theme with a day and night cycle: the scene starts in snowy daylight and
 // shifts to snowy night as the rounds go on, windows light up and stars come out.
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useGameSocket } from './client/ws';
-import { Confetti, GiftBagModal, Snowfall, Stars } from './client/ui';
+import { playSfx, unlockAudio } from './client/audio';
+import { Confetti, GiftBagModal, Snowfall, SoundToggle, Stars } from './client/ui';
 import { BuildScreen, EarnScreen, EndScreen, HomeScreen, LobbyScreen } from './client/screens';
 
 function lerp(a: number, b: number, t: number) {
@@ -27,6 +28,32 @@ export default function App() {
 
   const you = room?.players.find((p) => p.id === youId);
 
+  // Browsers block audio until a user gesture. Unlock on the first tap or key
+  // press so the looping tune (and jingles) can start.
+  useEffect(() => {
+    const unlock = () => unlockAudio();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  // A little chime when a new earn round begins.
+  const lastRound = useRef(-1);
+  useEffect(() => {
+    if (room?.phase === 'earn' && room.round != null && room.round !== lastRound.current) {
+      lastRound.current = room.round;
+      playSfx('round');
+    }
+  }, [room?.phase, room?.round]);
+
+  // A soft error tone when something goes wrong.
+  useEffect(() => {
+    if (error) playSfx('error');
+  }, [error]);
+
   return (
     <div className="min-h-full transition-colors duration-1000" style={{ background: bg }}>
       <Snowfall />
@@ -37,7 +64,10 @@ export default function App() {
       {room && (
         <header className="relative z-10 flex items-center justify-between px-4 pt-3 text-white">
           <span className="font-black tracking-wide">🎄 Holiday Kingdoms</span>
-          <span className="rounded-full bg-black/30 px-3 py-1 text-sm font-bold">Room {room.code}</span>
+          <div className="flex items-center gap-2">
+            <SoundToggle />
+            <span className="rounded-full bg-black/30 px-3 py-1 text-sm font-bold">Room {room.code}</span>
+          </div>
         </header>
       )}
 
@@ -59,9 +89,11 @@ export default function App() {
         {room && room.phase === 'ended' && <EndScreen sock={sock} />}
       </main>
 
-      <footer className="relative z-10 pb-4 pt-2 text-center text-xs text-white/60">
-        Holiday Kingdoms · built for Netlify Unwrapped
-      </footer>
+      {room && (
+        <footer className="relative z-10 pb-4 pt-2 text-center text-xs text-white/60">
+          Holiday Kingdoms · built for Netlify Unwrapped
+        </footer>
+      )}
     </div>
   );
 }

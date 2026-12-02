@@ -1,0 +1,316 @@
+// Interactive snowy 3D village canvas with device-orientation framing, ACES lighting, and Runefall-style HUD.
+import { Component, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
+import { OrbitControls, Stars as ThreeStars } from '@react-three/drei';
+import * as THREE from 'three';
+import type { PlayerPublic } from '../../shared/types';
+import { BUILDINGS } from '../../shared/types';
+import { playSfx } from '../audio';
+import { Terrain } from './Terrain';
+import { BuildingPlot } from './Buildings3D';
+import { PLOT_ORDER, getBuildingDef, lerpNumber, mixHex } from './layout';
+import { useDeviceView } from './orientation';
+import type { CameraPreset } from './orientation';
+import { NeighborKingdoms, SHOWCASE_NEIGHBORS } from './NeighborKingdoms';
+
+class WebGLErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    return this.state.hasError ? this.props.fallback : this.props.children;
+  }
+}
+
+// Updates Three.js camera projection when switching between portrait and landscape orientation.
+function ResponsiveCameraRig({ preset }: { preset: CameraPreset }) {
+  const { camera } = useThree();
+  const prevMode = useRef(preset.mode);
+
+  useEffect(() => {
+    const cam = camera as THREE.PerspectiveCamera;
+    cam.fov = preset.fov;
+    cam.updateProjectionMatrix();
+    if (prevMode.current !== preset.mode) {
+      cam.position.set(...preset.position);
+      prevMode.current = preset.mode;
+    }
+  }, [camera, preset]);
+
+  return null;
+}
+
+export interface VillageSceneProps {
+  player: PlayerPublic;
+  darkness: number;
+  mode?: 'landing' | 'play';
+  canBuild?: boolean;
+  onBuy?: (buildingId: string) => void;
+  neighbors?: PlayerPublic[];
+  onSelectNeighbor?: (player: PlayerPublic, isAlly: boolean) => void;
+  subtitle?: string;
+  heightClass?: string;
+}
+
+export function VillageScene({
+  player,
+  darkness,
+  mode = 'play',
+  canBuild = false,
+  onBuy,
+  neighbors,
+  onSelectNeighbor,
+  subtitle,
+  heightClass = 'h-[430px] sm:h-[520px]',
+}: VillageSceneProps) {
+  const preset = useDeviceView();
+  const [selectedId, setSelectedId] = useState<string>(mode === 'landing' ? '' : 'cottage');
+  const [autoRotate, setAutoRotate] = useState<boolean>(mode === 'landing');
+  const effectiveNeighbors = neighbors ?? (mode === 'landing' ? SHOWCASE_NEIGHBORS : []);
+
+  const skyHex = useMemo(() => mixHex('#72b7df', '#09142e', darkness), [darkness]);
+  const ambientIntensity = lerpNumber(0.95, 0.42, darkness);
+  const sunIntensity = lerpNumber(1.65, 0.62, darkness);
+  const sunColor = useMemo(() => mixHex('#fff5e0', '#8fb6ff', darkness), [darkness]);
+
+  const selectedDef = getBuildingDef(selectedId);
+  const selectedOwned = player.buildings[selectedId] || 0;
+  const canAfford = selectedDef
+    ? player.coins >= selectedDef.coins && player.bricks >= selectedDef.bricks
+    : false;
+
+  const fallbackView = (
+    <div className="flex h-full w-full flex-col items-center justify-center rounded-3xl bg-slate-900/85 p-6 text-center text-white">
+      <p className="text-lg font-black">Snowy 3D Village</p>
+      <p className="mt-1 text-sm text-white/75">WebGL is unavailable on this browser.</p>
+    </div>
+  );
+
+  const isLanding = mode === 'landing';
+
+  return (
+    <div
+      className={`relative w-full overflow-hidden bg-[#09142e] ${
+        isLanding ? 'h-full' : `rounded-3xl border-2 border-amber-300/40 shadow-2xl ${heightClass}`
+      }`}
+    >
+      {/* Top ornate RPG HUD bar (hidden during clean landing showcase, shown in play mode) */}
+      {!isLanding && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-black/75 via-black/45 to-transparent px-3 pb-5 pt-2.5 text-white">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-amber-300/40 bg-[#1a2232]/85 px-2.5 py-1.5 backdrop-blur-sm">
+            <span
+              className="flex h-8 w-8 items-center justify-center rounded-xl text-lg shadow"
+              style={{ background: player.color }}
+            >
+              {player.emblem}
+            </span>
+            <div className="leading-tight">
+              <div className="text-xs font-black tracking-wide text-amber-200">{player.name}</div>
+              <div className="text-[11px] font-bold text-white/80">
+                {subtitle ?? `${player.kingdomPoints} pts`} · {preset.mode}
+              </div>
+            </div>
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <span className="rounded-xl border border-amber-300/40 bg-[#1a2232]/85 px-2.5 py-1 text-xs font-black text-amber-300 backdrop-blur-sm">
+              🪙 {player.coins}
+            </span>
+            <span className="rounded-xl border border-stone-300/30 bg-[#1a2232]/85 px-2.5 py-1 text-xs font-black text-stone-200 backdrop-blur-sm">
+              🧱 {player.bricks}
+            </span>
+            <span className="hidden rounded-xl border border-emerald-300/30 bg-[#1a2232]/85 px-2.5 py-1 text-xs font-black text-emerald-300 backdrop-blur-sm sm:inline">
+              👑 {player.kingdomPoints} pts
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* 3D Canvas with ACESFilmic tone mapping */}
+      <WebGLErrorBoundary fallback={fallbackView}>
+        <Canvas
+          shadows
+          dpr={[1, 2]}
+          gl={{
+            antialias: true,
+            toneMapping: THREE.ACESFilmicToneMapping,
+            toneMappingExposure: 1.08,
+          }}
+          camera={{ position: preset.position, fov: preset.fov, near: 0.5, far: 95 }}
+          onPointerMissed={() => setSelectedId('')}
+        >
+          <ResponsiveCameraRig preset={preset} />
+          <color attach="background" args={[skyHex]} />
+          <fog attach="fog" args={[skyHex, 26, 56]} />
+
+          <ambientLight intensity={ambientIntensity} color="#d9ebff" />
+          <hemisphereLight args={['#dff2ff', '#3a4a5e', lerpNumber(0.65, 0.3, darkness)]} />
+          <directionalLight
+            position={[13, 19, 11]}
+            intensity={sunIntensity}
+            color={sunColor}
+            castShadow
+            shadow-mapSize-width={1024}
+            shadow-mapSize-height={1024}
+            shadow-camera-near={2}
+            shadow-camera-far={48}
+            shadow-camera-left={-15}
+            shadow-camera-right={15}
+            shadow-camera-top={15}
+            shadow-camera-bottom={-15}
+          />
+
+          {darkness > 0.2 && (
+            <ThreeStars radius={40} depth={12} count={520} factor={2.6} saturation={0.25} fade />
+          )}
+
+          <Terrain darkness={darkness} />
+
+          {effectiveNeighbors.length > 0 && (
+            <NeighborKingdoms
+              neighbors={effectiveNeighbors}
+              allyId={player.allyId}
+              darkness={darkness}
+              onSelectNeighbor={onSelectNeighbor}
+            />
+          )}
+
+          {PLOT_ORDER.map((id) => (
+            <BuildingPlot
+              key={id}
+              buildingId={id}
+              count={player.buildings[id] || 0}
+              selected={selectedId === id}
+              darkness={darkness}
+              kingdomColor={player.color}
+              onSelect={(picked) => {
+                playSfx('click');
+                setAutoRotate(false);
+                setSelectedId(picked);
+              }}
+            />
+          ))}
+
+          <OrbitControls
+            makeDefault
+            target={preset.target}
+            autoRotate={autoRotate}
+            autoRotateSpeed={0.55}
+            enableDamping
+            dampingFactor={0.08}
+            minPolarAngle={0.42}
+            maxPolarAngle={1.22}
+            minDistance={preset.minDistance}
+            maxDistance={preset.maxDistance}
+            enablePan
+            panSpeed={0.75}
+            rotateSpeed={0.75}
+            onStart={() => setAutoRotate(false)}
+          />
+        </Canvas>
+      </WebGLErrorBoundary>
+
+      {/* Floating Building Inspector card (adapts placement for portrait vs landscape) */}
+      {selectedDef && (
+        <div
+          className={`absolute z-10 w-60 rounded-2xl border-2 border-amber-300/65 bg-[#141a26]/92 p-3 text-white shadow-2xl backdrop-blur-md ${
+            isLanding
+              ? 'right-3 top-16'
+              : preset.mode === 'portrait'
+                ? 'left-3 top-16'
+                : 'right-3 top-16'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/20 text-2xl">
+                {selectedDef.icon}
+              </span>
+              <div>
+                <div className="text-sm font-black leading-tight text-amber-200">{selectedDef.name}</div>
+                <div className="text-[11px] font-bold text-white/75">
+                  {selectedOwned > 0 ? `Built x${selectedOwned}` : 'Empty snowy plot'}
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={() => setSelectedId('')}
+              aria-label="Close inspector"
+              className="rounded-lg bg-white/10 px-1.5 py-0.5 text-xs font-bold text-white/75 hover:bg-white/20"
+            >
+              ✕
+            </button>
+          </div>
+
+          <p className="mt-1.5 text-xs leading-snug text-white/85">{selectedDef.desc}</p>
+
+          <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl bg-black/35 p-2 text-xs">
+            <div>
+              <div className="text-[10px] font-bold uppercase text-amber-300/80">Cost</div>
+              <div className="font-bold">🪙 {selectedDef.coins} · 🧱 {selectedDef.bricks}</div>
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase text-emerald-300/80">Bonus</div>
+              <div className="font-bold text-emerald-300">+{selectedDef.points} pts</div>
+            </div>
+          </div>
+
+          {canBuild && onBuy && (
+            <button
+              disabled={!canAfford}
+              onClick={() => {
+                playSfx('buy');
+                onBuy(selectedDef.id);
+              }}
+              className="mt-2.5 w-full rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 py-2 text-xs font-black uppercase tracking-wide text-[#3a2500] shadow disabled:opacity-40 active:scale-95"
+            >
+              {selectedOwned > 0 ? 'Upgrade (+1)' : 'Build Here'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Bottom Upgrades Dock (shown in play mode) */}
+      {!isLanding && (
+        <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-2.5 pb-2.5 pt-6">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <span className="shrink-0 rounded-xl bg-amber-500/20 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
+              Upgrades
+            </span>
+            {BUILDINGS.map((b) => {
+              const owned = player.buildings[b.id] || 0;
+              const active = selectedId === b.id;
+              const afford = player.coins >= b.coins && player.bricks >= b.bricks;
+              return (
+                <button
+                  key={b.id}
+                  onClick={() => {
+                    playSfx('click');
+                    setSelectedId(b.id);
+                  }}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition active:scale-95 ${
+                    active
+                      ? 'border-amber-300 bg-amber-400/25 text-white'
+                      : 'border-white/15 bg-[#161d2b]/85 text-white/90'
+                  }`}
+                >
+                  <span className="text-lg">{b.icon}</span>
+                  <div className="leading-tight">
+                    <div className="text-[11px] font-black">
+                      {b.name} {owned > 0 && <span className="text-amber-300">x{owned}</span>}
+                    </div>
+                    <div className={`text-[10px] font-bold ${afford ? 'text-emerald-300' : 'text-white/60'}`}>
+                      🪙{b.coins} 🧱{b.bricks}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

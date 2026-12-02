@@ -1,11 +1,15 @@
 // Screens: home (create/join), lobby, earn rounds, build phase, end screen.
 import { useState } from 'react';
 import type { ClientMsg, PlayerPublic, RoomPublic } from '../shared/types';
-import { BUILDINGS, GAME_NAMES, GAME_PAYS, KINGDOM_COLORS, KINGDOM_EMBLEMS } from '../shared/types';
+import { GAME_NAMES, GAME_PAYS, KINGDOM_COLORS, KINGDOM_EMBLEMS } from '../shared/types';
 import type { GameSocket } from './ws';
-import { Countdown } from './ui';
+import { playSfx } from './audio';
+import { Countdown, SoundToggle } from './ui';
 import { EarnGame } from './games';
 import { DuelOverlay, KingdomCard, Leaderboard, RivalsPanel } from './ui';
+import { VillageScene } from './village3d/VillageScene';
+import { StoryOverlay } from './village3d/StoryOverlay';
+import { useDeviceView } from './village3d/orientation';
 
 type Send = (m: ClientMsg) => void;
 
@@ -34,75 +38,154 @@ function EmblemPicker({ value, onChange }: { value: string; onChange: (e: string
   );
 }
 
-// ---- Home: create or join a room ----
+// ---- Home: full-screen rotating 3D snowy village + Story Mode + Create/Join overlay ----
 export function HomeScreen({ send, connected }: { send: Send; connected: boolean }) {
+  const view = useDeviceView();
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [color, setColor] = useState(KINGDOM_COLORS[0].hex);
   const [emblem, setEmblem] = useState(KINGDOM_EMBLEMS[0]);
   const [mode, setMode] = useState<'create' | 'join'>('create');
+  const [storyDone, setStoryDone] = useState(false);
+  const [darkness, setDarkness] = useState(0.18);
+  const [visitNotice, setVisitNotice] = useState<string | null>(null);
   const nameOk = name.trim().length >= 2;
 
-  return (
-    <div className="mx-auto w-full max-w-md px-4 pb-10 pt-8">
-      <div className="text-center">
-        <div className="animate-wiggle inline-block text-7xl">🎄</div>
-        <h1 className="mt-2 text-4xl font-black leading-none text-white drop-shadow">Holiday Kingdoms</h1>
-        <p className="mt-2 text-white/90">Raise a holiday kingdom, battle your family, and take the crown.</p>
-        {!connected && <p className="mt-2 text-sm font-bold text-amber-300">Connecting to Santa's server...</p>}
-      </div>
+  const previewPlayer: PlayerPublic = {
+    id: 'preview',
+    name: name.trim() || 'Winter Keep',
+    color,
+    emblem,
+    isHost: true,
+    connected: true,
+    coins: 150,
+    bricks: 95,
+    buildings: { cottage: 2, bakery: 1, market: 1, tower: 1, castle: 1 },
+    buildingPoints: 90,
+    kingdomPoints: 240,
+    duelWins: 2,
+    powers: [],
+    allyId: 'demo-ally',
+    frozenUntilRound: 0,
+    duelCooldownUntil: 0,
+    doubleCoinsArmed: false,
+    roundScore: 0,
+    roundDone: false,
+    giftedThisRound: false,
+  };
 
-      <div className="mt-6 rounded-3xl border-2 border-white/20 bg-white/10 p-4 backdrop-blur-sm">
-        <div className="flex gap-2">
-          <button onClick={() => setMode('create')}
-            className={`flex-1 rounded-2xl py-2.5 font-black ${mode === 'create' ? 'bg-amber-400 text-[#3a2b00]' : 'bg-black/25 text-white'}`}>
-            Create a room
-          </button>
-          <button onClick={() => setMode('join')}
-            className={`flex-1 rounded-2xl py-2.5 font-black ${mode === 'join' ? 'bg-amber-400 text-[#3a2b00]' : 'bg-black/25 text-white'}`}>
-            Join with a code
-          </button>
+  return (
+    <div className="fixed inset-0 overflow-hidden bg-[#09142e]">
+      {/* Immediate full-viewport rotating 3D snowy village */}
+      <VillageScene
+        player={previewPlayer}
+        darkness={darkness}
+        mode="landing"
+        onSelectNeighbor={(neighbor, isAlly) => {
+          playSfx('click');
+          setVisitNotice(
+            isAlly
+              ? `${neighbor.name} is your ally — join a room to visit & gift!`
+              : `${neighbor.name} is a rival kingdom on the horizon.`
+          );
+          setTimeout(() => setVisitNotice(null), 3200);
+        }}
+      />
+
+      {/* Top floating RPG title + controls */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/70 via-black/30 to-transparent px-3 pb-6 pt-3 text-white sm:px-5">
+        <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-amber-300/40 bg-[#121a2a]/80 px-3 py-1.5 backdrop-blur-md">
+          <span className="text-xl">🎄</span>
+          <div>
+            <h1 className="text-sm font-black leading-none tracking-wide text-amber-200 sm:text-base">
+              Holiday Kingdoms
+            </h1>
+            <p className="text-[10px] font-bold text-white/75">
+              {connected ? 'Live 3D Snowy Village' : "Connecting to Santa's server..."}
+            </p>
+          </div>
         </div>
 
-        <label className="mt-4 block text-sm font-bold text-white">Your name</label>
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={16}
-          placeholder="e.g. Toluwani"
-          className="mt-1 w-full rounded-2xl bg-white/90 px-4 py-3 font-bold text-black" />
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <button
+            onClick={() => setDarkness((d) => (d > 0.5 ? 0.12 : 0.92))}
+            title="Toggle Day / Night"
+            className="rounded-full border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white backdrop-blur-md active:scale-95"
+          >
+            {darkness > 0.5 ? '☀️ Day' : '🌙 Night'}
+          </button>
+          <SoundToggle />
+          <button
+            onClick={() => {
+              playSfx('click');
+              setStoryDone((v) => !v);
+            }}
+            className="rounded-full border border-amber-300/50 bg-[#c0392b] px-3 py-1 text-xs font-black text-white shadow active:scale-95"
+          >
+            {storyDone ? 'Story' : 'Play'}
+          </button>
+        </div>
+      </header>
 
-        {mode === 'join' && (
-          <>
-            <label className="mt-3 block text-sm font-bold text-white">Room code</label>
-            <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} maxLength={4}
-              placeholder="4 letters, e.g. SNOW"
-              className="mt-1 w-full rounded-2xl bg-white/90 px-4 py-3 text-center text-2xl font-black tracking-[0.4em] text-black" />
-          </>
-        )}
+      {visitNotice && (
+        <div className="pointer-events-none fixed left-1/2 top-16 z-30 -translate-x-1/2 rounded-2xl border border-amber-300/50 bg-[#121a2a]/90 px-4 py-2 text-xs font-bold text-amber-200 shadow-xl backdrop-blur-md">
+          {visitNotice}
+        </div>
+      )}
 
-        <label className="mt-4 block text-sm font-bold text-white">Kingdom colour</label>
-        <div className="mt-1"><ColorPicker value={color} onChange={setColor} /></div>
+      {/* Story Mode with animated characters & cloud speech bubbles, or Create/Join Kingdom sheet */}
+      {!storyDone ? (
+        <StoryOverlay viewMode={view.mode} onEnterGame={() => setStoryDone(true)} />
+      ) : (
+        <div
+          className={`fixed z-20 ${
+            view.mode === 'portrait'
+              ? 'inset-x-3 bottom-3 max-h-[68dvh] overflow-y-auto'
+              : 'bottom-5 right-5 w-[350px] max-h-[82dvh] overflow-y-auto'
+          }`}
+        >
+          <div className="animate-fade-in-up rounded-3xl border-2 border-amber-300/45 bg-[#101827]/88 p-4 text-white shadow-2xl backdrop-blur-md">
+            <div className="flex gap-2">
+              <button onClick={() => setMode('create')}
+                className={`flex-1 rounded-2xl py-2 text-sm font-black ${mode === 'create' ? 'bg-amber-400 text-[#3a2b00]' : 'bg-white/10 text-white'}`}>
+                Create a room
+              </button>
+              <button onClick={() => setMode('join')}
+                className={`flex-1 rounded-2xl py-2 text-sm font-black ${mode === 'join' ? 'bg-amber-400 text-[#3a2b00]' : 'bg-white/10 text-white'}`}>
+                Join with code
+              </button>
+            </div>
 
-        <label className="mt-4 block text-sm font-bold text-white">Kingdom emblem</label>
-        <div className="mt-1"><EmblemPicker value={emblem} onChange={setEmblem} /></div>
+            <label className="mt-3 block text-xs font-bold text-amber-200">Your ruler name</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={16}
+              placeholder="e.g. Toluwani"
+              className="mt-1 w-full rounded-xl bg-white/95 px-3 py-2.5 text-sm font-bold text-black" />
 
-        <button disabled={!connected || !nameOk || (mode === 'join' && code.length !== 4)}
-          onClick={() => send(mode === 'create'
-            ? { type: 'create-room', name, color, emblem }
-            : { type: 'join-room', code, name, color, emblem })}
-          className="mt-5 w-full rounded-2xl bg-[#c0392b] py-3.5 text-lg font-black text-white shadow-lg disabled:opacity-50 active:scale-95">
-          {mode === 'create' ? '🎅 Create my kingdom' : '🎄 Join the kingdom'}
-        </button>
-      </div>
+            {mode === 'join' && (
+              <>
+                <label className="mt-2.5 block text-xs font-bold text-amber-200">Room code</label>
+                <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} maxLength={4}
+                  placeholder="4 letters, e.g. SNOW"
+                  className="mt-1 w-full rounded-xl bg-white/95 px-3 py-2 text-center text-xl font-black tracking-[0.35em] text-black" />
+              </>
+            )}
 
-      <div className="mt-4 rounded-3xl border-2 border-white/20 bg-white/10 p-4 text-sm text-white/90 backdrop-blur-sm">
-        <h2 className="font-black text-amber-300">How it works</h2>
-        <ul className="mt-1 list-disc space-y-1 pl-5">
-          <li>2 to 8 players join from their phones. One family, one room.</li>
-          <li>Play 5 quick rounds: trivia, word games, memory, ball pool, Ludo, Whot, Scrabble and Ayo.</li>
-          <li>Santa delivers your winnings in a gift bag. Sometimes a power hides inside.</li>
-          <li>Spend coins and bricks on buildings, duel rivals, form alliances.</li>
-          <li>The biggest kingdom at the end is crowned Holiday Monarch.</li>
-        </ul>
-      </div>
+            <label className="mt-2.5 block text-xs font-bold text-amber-200">Kingdom colour</label>
+            <div className="mt-1"><ColorPicker value={color} onChange={setColor} /></div>
+
+            <label className="mt-2.5 block text-xs font-bold text-amber-200">Kingdom emblem</label>
+            <div className="mt-1"><EmblemPicker value={emblem} onChange={setEmblem} /></div>
+
+            <button disabled={!connected || !nameOk || (mode === 'join' && code.length !== 4)}
+              onClick={() => { playSfx('click'); send(mode === 'create'
+                ? { type: 'create-room', name, color, emblem }
+                : { type: 'join-room', code, name, color, emblem }); }}
+              className="mt-4 w-full rounded-2xl bg-[#c0392b] py-3 text-base font-black text-white shadow-lg disabled:opacity-50 active:scale-95">
+              {mode === 'create' ? '🎅 Create my kingdom' : '🎄 Join the kingdom'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -132,7 +215,7 @@ export function LobbyScreen({ room, you, send }: { room: RoomPublic; you: Player
 
       {you.isHost ? (
         <button disabled={room.players.length < 2}
-          onClick={() => send({ type: 'start-game' })}
+          onClick={() => { playSfx('join'); send({ type: 'start-game' }); }}
           className="mt-5 w-full rounded-2xl bg-[#c0392b] py-3.5 text-lg font-black text-white shadow-lg disabled:opacity-50 active:scale-95">
           🎅 Start the game ({room.players.length} {room.players.length === 1 ? 'player' : 'players'})
         </button>
@@ -186,17 +269,42 @@ export function EarnScreen({ sock }: { sock: GameSocket }) {
 // ---- Build phase ----
 export function BuildScreen({ sock }: { sock: GameSocket }) {
   const { room, youId, lastResult, send } = sock;
+  const [visitingId, setVisitingId] = useState<string | null>(null);
+  const [visitNotice, setVisitNotice] = useState<string | null>(null);
   if (!room) return null;
   const you = room.players.find((p) => p.id === youId);
   if (!you) return null;
   const isLast = room.round >= room.roundTotal;
   const myResult = lastResult?.results.find((r) => r.playerId === you.id);
+  const darkness = room.round / 5;
+  const visitingPlayer = visitingId ? room.players.find((p) => p.id === visitingId) : null;
+  const activeVillage = visitingPlayer && visitingPlayer.id === you.allyId ? visitingPlayer : you;
+  const isVisitingAlly = activeVillage.id !== you.id;
+  const neighbors = room.players.filter((p) => p.id !== activeVillage.id);
   return (
-    <div className="mx-auto w-full max-w-2xl px-3 pb-10 pt-4">
+    <div className="mx-auto w-full max-w-5xl px-3 pb-10 pt-4">
       <div className="flex items-center justify-between text-white">
         <h1 className="text-lg font-black">{isLast ? 'Final build phase' : `Build phase after round ${room.round}`}</h1>
         <Countdown endsAt={room.buildEndsAt} label="Next round in" />
       </div>
+
+      {isVisitingAlly && (
+        <div className="mt-2 flex items-center justify-between rounded-2xl border border-emerald-300/60 bg-emerald-900/60 px-3 py-2 text-xs font-bold text-emerald-100">
+          <span>🤝 Visiting ally kingdom: {activeVillage.name}</span>
+          <button
+            onClick={() => setVisitingId(null)}
+            className="rounded-xl bg-emerald-400 px-3 py-1 font-black text-[#0a2e1a] active:scale-95"
+          >
+            Return Home
+          </button>
+        </div>
+      )}
+
+      {visitNotice && (
+        <div className="mt-2 rounded-2xl border border-amber-300/50 bg-black/55 px-3 py-2 text-center text-xs font-bold text-amber-200">
+          {visitNotice}
+        </div>
+      )}
 
       {myResult && (
         <div className="mt-3 rounded-3xl border-2 border-amber-300/50 bg-amber-400/20 p-3 text-white">
@@ -217,37 +325,30 @@ export function BuildScreen({ sock }: { sock: GameSocket }) {
       )}
 
       <div className="mt-3">
-        <KingdomCard player={you} isYou darkness={room.round / 5} onUsePower={(power) => {
+        <VillageScene
+          player={activeVillage}
+          darkness={darkness}
+          canBuild={!isVisitingAlly}
+          onBuy={(building) => send({ type: 'buy', building })}
+          neighbors={neighbors}
+          onSelectNeighbor={(neighbor, isAlly) => {
+            if (isAlly) {
+              setVisitingId(neighbor.id);
+              setVisitNotice(null);
+            } else {
+              setVisitNotice(`You can only visit your allies. Form an alliance with ${neighbor.name} below!`);
+              setTimeout(() => setVisitNotice(null), 3200);
+            }
+          }}
+          subtitle={isVisitingAlly ? 'Ally Visit' : `Round ${room.round} of ${room.roundTotal}`}
+          heightClass="h-[440px] sm:h-[520px]"
+        />
+      </div>
+
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <KingdomCard player={you} isYou darkness={darkness} onUsePower={(power) => {
           if (power === 'brick-bonus' || power === 'double-coins') send({ type: 'use-power', power });
         }} />
-      </div>
-
-      <h2 className="mt-4 text-lg font-black text-white">Build your kingdom</h2>
-      <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-3">
-        {BUILDINGS.map((b) => {
-          const afford = you.coins >= b.coins && you.bricks >= b.bricks;
-          const owned = you.buildings[b.id] || 0;
-          return (
-            <div key={b.id} className="rounded-3xl border-2 border-white/20 bg-white/10 p-3 text-white backdrop-blur-sm">
-              <div className="flex items-center gap-2">
-                <span className="text-3xl">{b.icon}</span>
-                <div>
-                  <div className="font-black leading-tight">{b.name} {owned > 0 && <span className="text-amber-300">x{owned}</span>}</div>
-                  <div className="text-xs text-white/80">+{b.points} points</div>
-                </div>
-              </div>
-              <p className="mt-1 text-xs text-white/80">{b.desc}</p>
-              <button disabled={!afford}
-                onClick={() => send({ type: 'buy', building: b.id })}
-                className="mt-2 w-full rounded-2xl bg-amber-400 py-2 text-sm font-black text-[#3a2b00] disabled:opacity-40 active:scale-95">
-                Buy · 🪙 {b.coins} 🧱 {b.bricks}
-              </button>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="mt-3 grid gap-3 md:grid-cols-2">
         <Leaderboard players={room.players} youId={youId} />
         <RivalsPanel room={room} you={you} send={send} />
       </div>
@@ -270,18 +371,26 @@ export function EndScreen({ sock }: { sock: GameSocket }) {
   const you = room.players.find((p) => p.id === youId);
   const winner = room.players.find((p) => p.id === room.winnerId);
   return (
-    <div className="mx-auto w-full max-w-md px-4 pb-10 pt-8 text-center">
+    <div className="mx-auto w-full max-w-2xl px-4 pb-10 pt-8 text-center">
       <div className="animate-bag-pop text-7xl">👑</div>
       <h1 className="mt-2 text-3xl font-black text-white drop-shadow">Holiday Monarch</h1>
       {winner && (
-        <div className="mt-3 rounded-3xl border-2 border-amber-300/60 bg-amber-400/20 p-5 text-white">
-          <div className="flex h-16 w-16 mx-auto items-center justify-center rounded-full text-4xl" style={{ background: winner.color }}>
-            {winner.emblem}
+        <div className="mt-3 space-y-3">
+          <div className="rounded-3xl border-2 border-amber-300/60 bg-amber-400/20 p-5 text-white">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-4xl" style={{ background: winner.color }}>
+              {winner.emblem}
+            </div>
+            <p className="mt-2 text-2xl font-black">{winner.name}</p>
+            <p className="text-sm text-white/85">
+              {winner.id === youId ? 'You rule the holidays!' : 'rules the holidays!'} {winner.kingdomPoints} kingdom points.
+            </p>
           </div>
-          <p className="mt-2 text-2xl font-black">{winner.name}</p>
-          <p className="text-sm text-white/85">
-            {winner.id === youId ? 'You rule the holidays!' : 'rules the holidays!'} {winner.kingdomPoints} kingdom points.
-          </p>
+          <VillageScene
+            player={winner}
+            darkness={1}
+            subtitle="Winning Kingdom"
+            heightClass="h-[340px]"
+          />
         </div>
       )}
       <div className="mt-4">
