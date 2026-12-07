@@ -376,9 +376,13 @@ export function VillageScene({
         </Canvas>
       </WebGLErrorBoundary>
 
-      {/* Floating Building Inspector card — anchored on the LEFT with a clean gap below the header */}
+      {/* Floating Building Inspector card — anchored on the LEFT with generous clearance below the header */}
       {selectedDef && !rearrangeMode && (
-        <div className="absolute left-3 top-24 z-10 w-60 rounded-2xl border-2 border-amber-300/65 bg-[#141a26]/92 p-3 text-white shadow-2xl backdrop-blur-md sm:left-6">
+        <div
+          className={`absolute left-3 z-10 w-60 rounded-2xl border-2 border-amber-300/65 bg-[#141a26]/92 p-3 text-white shadow-2xl backdrop-blur-md sm:left-6 ${
+            isLanding ? 'top-24' : 'top-40 sm:top-32'
+          }`}
+        >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/20 text-2xl">
