@@ -10,7 +10,7 @@ import type {
   BuildingDef, CharacterId, ClientMsg, DuelState, GameKind, GiftBag, Phase, PlayerPublic,
   PowerKind, PublicTriviaQuestion, RoomPublic, RoundPrivate, ServerMsg, TriviaQuestion, WhotCard,
 } from '../src/shared/types';
-import { BUILDINGS, characterDef, GAME_KINDS, LEVEL_BENEFITS, BUILDING_LEVEL, attackFor, defenseFor, levelForXp, strengthFor, xpToNextLevel } from '../src/shared/types';
+import { BUILDINGS, characterDef, duelBonusFor, GAME_KINDS, LEVEL_BENEFITS, BUILDING_LEVEL, attackFor, defenseFor, levelForXp, strengthFor, xpToNextLevel } from '../src/shared/types';
 import { HOLIDAY_TRIVIA, NAIJA_TRIVIA } from '../src/shared/trivia';
 import {
   HOLIDAY_WORDS, NAIJA_WORDS, MEMORY_PAIRS, WHOT_SHAPE_ICONS, buildWhotDeck,
@@ -576,14 +576,30 @@ function isFrozen(room: Room, p: Player): boolean {
 
 function startDuel(room: Room, challenger: Player, target: Player) {
   const questions = pickRandom(HOLIDAY_TRIVIA, 3).map(shuffleQuestion);
+  // The server decides the duel edge from the scouting stats, never the
+  // client: surprise when the defender never set their military for war,
+  // war footing when a war-ready defender's defense holds the attack.
+  const bonus = duelBonusFor(
+    { id: challenger.id, attack: attackFor(challenger.level, challenger.duelWins) },
+    {
+      id: target.id,
+      defense: defenseFor(target.level, target.buildings.tower || 0, target.trees.length, target.militaryReady),
+      militaryReady: target.militaryReady,
+    },
+  );
   const duel: DuelState = {
     id: uid(), challengerId: challenger.id, targetId: target.id, status: 'active',
     questions, questionIndex: 0, questionEndsAt: now() + TRIVIA_SECONDS * 1000,
-    answers: {}, winnerId: null, stolen: 0,
+    answers: {}, winnerId: null, stolen: 0, bonus,
   };
   room.duel = duel;
   room.pendingDuel = null;
   log(room, `${challenger.name} challenged ${target.name} to a duel.`);
+  if (bonus?.reason === 'surprise') {
+    log(room, `Surprise attack! ${target.name} had not set their military for war, so ${challenger.name} starts one point up.`);
+  } else if (bonus?.reason === 'war-footing') {
+    log(room, `${target.name} is war ready and their defense holds, so they start one point up.`);
+  }
   broadcast(room);
   room.duelTimer = setTimeout(() => advanceDuel(room), TRIVIA_SECONDS * 1000);
 }
@@ -615,8 +631,13 @@ function resolveDuel(room: Room) {
   // or a duel in the middle of a phase would stall the game.
   if (room.duelTimer) { clearTimeout(room.duelTimer); room.duelTimer = null; }
   const s = duelScores(duel);
+  // The duel edge is one bonus point for the named player, decided by the
+  // server at duel start. Trivia still decides the fight: the bonus only
+  // tips one point, so a stronger trivia player can still win.
+  const cScore = s.challenger + (duel.bonus?.playerId === duel.challengerId ? 1 : 0);
+  const tScore = s.target + (duel.bonus?.playerId === duel.targetId ? 1 : 0);
   let winnerId: string;
-  if (s.challenger !== s.target) winnerId = s.challenger > s.target ? duel.challengerId : duel.targetId;
+  if (cScore !== tScore) winnerId = cScore > tScore ? duel.challengerId : duel.targetId;
   else winnerId = s.cMs <= s.tMs ? duel.challengerId : duel.targetId;
   const loserId = winnerId === duel.challengerId ? duel.targetId : duel.challengerId;
   const winner = room.players.get(winnerId);
@@ -1017,6 +1038,15 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
         if (room.duelTimer) clearTimeout(room.duelTimer);
         advanceDuel(room);
       }
+      break;
+    }
+    case 'set-military-ready': {
+      if (!room || !player) break;
+      player.militaryReady = msg.ready;
+      log(room, msg.ready
+        ? `${player.name} set their military for war. Their kingdom now fights at full strength.`
+        : `${player.name} stood their military down. Their kingdom is at peace.`);
+      broadcast(room);
       break;
     }
     case 'ally-invite': {

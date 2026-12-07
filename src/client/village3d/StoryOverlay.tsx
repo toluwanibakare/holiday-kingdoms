@@ -15,32 +15,39 @@ const STORY_BEATS: StoryBeat[] = [
     speaker: 'elder',
     name: 'Elder Claus',
     title: 'Keeper of the North',
-    bubble: 'Welcome to Holiday Kingdoms! Every family builds a snowy village right here on the ice.',
+    bubble: 'The snow is falling and the crown is waiting. Welcome to Holiday Kingdoms, ruler.',
   },
   {
     speaker: 'builder',
     name: 'Pip the Builder',
     title: 'Master Architect',
-    bubble: 'Win quick rounds of Trivia, Word Scramble, or 8-Ball Pool to earn Coins and Bricks for cottages, markets, and your grand Castle!',
+    bubble: 'This is your village. Win quick rounds, trivia, word games, ball pool and more, to earn coins and bricks.',
   },
   {
     speaker: 'elder',
     name: 'Elder Claus',
     title: 'Keeper of the North',
-    bubble: 'Watch out for rivals! Challenge anyone to a head-to-head duel, or ally with family to share gifts and shields.',
+    bubble: 'Spend them on cottages, bakeries, markets, towers, and one day a grand castle. The biggest kingdom wins.',
   },
   {
     speaker: 'builder',
     name: 'Pip the Builder',
     title: 'Master Architect',
-    bubble: 'As night falls, your windows glow warm gold. Ready to claim the Holiday Crown?',
+    bubble: 'Rivals will come for your coins. Duel them to steal, or ally with family to share gifts and shields.',
+  },
+  {
+    speaker: 'elder',
+    name: 'Elder Claus',
+    title: 'Keeper of the North',
+    bubble: 'Santa brings a gift bag with every win, and sometimes a power hides inside. Ready? The crown is yours to take.',
   },
 ];
 
-function CharacterPortrait({ speaker }: { speaker: 'elder' | 'builder' }) {
+export function CharacterPortrait({ speaker, small }: { speaker: 'elder' | 'builder'; small?: boolean }) {
+  const size = small ? 'h-11 w-11' : 'h-20 w-20 sm:h-24 sm:w-24';
   if (speaker === 'elder') {
     return (
-      <svg viewBox="0 0 96 96" className="h-20 w-20 shrink-0 drop-shadow-lg sm:h-24 sm:w-24" aria-hidden="true">
+      <svg viewBox="0 0 96 96" className={`${size} shrink-0 drop-shadow-lg`} aria-hidden="true">
         <circle cx="48" cy="52" r="36" fill="#c0392b" stroke="#f7d774" strokeWidth="3" />
         {/* Beard */}
         <path d="M24 54 C24 82, 72 82, 72 54 Z" fill="#ffffff" />
@@ -58,7 +65,7 @@ function CharacterPortrait({ speaker }: { speaker: 'elder' | 'builder' }) {
     );
   }
   return (
-    <svg viewBox="0 0 96 96" className="h-20 w-20 shrink-0 drop-shadow-lg sm:h-24 sm:w-24" aria-hidden="true">
+    <svg viewBox="0 0 96 96" className={`${size} shrink-0 drop-shadow-lg`} aria-hidden="true">
       <circle cx="48" cy="52" r="36" fill="#1e7d46" stroke="#f7d774" strokeWidth="3" />
       {/* Face */}
       <circle cx="48" cy="48" r="18" fill="#f6caa8" />
@@ -116,6 +123,20 @@ export function StoryOverlay({
           >
             Skip story
           </button>
+          {/* Progress dots so first timers can see how short the story is. */}
+          <div className="flex items-center gap-1.5" aria-label={`Story step ${step + 1} of ${STORY_BEATS.length}`}>
+            {STORY_BEATS.map((b, i) => (
+              <button
+                key={b.bubble.slice(0, 12) + i}
+                onClick={() => {
+                  playSfx('click');
+                  setStep(i);
+                }}
+                aria-label={`Go to story step ${i + 1}`}
+                className={`h-2.5 rounded-full transition-all ${i === step ? 'w-6 bg-[#c0392b]' : i < step ? 'w-2.5 bg-[#1e7d46]' : 'w-2.5 bg-slate-300'}`}
+              />
+            ))}
+          </div>
           <div className="flex gap-2">
             {!isLast ? (
               <button
@@ -145,9 +166,9 @@ export function StoryOverlay({
         <div className="absolute -bottom-2.5 left-9 h-5 w-5 rotate-45 border-b-2 border-r-2 border-sky-200 bg-white" />
       </div>
 
-      {/* Speaking character stepping into foreground */}
+      {/* Speaking character stepping into foreground; re-pops on every beat. */}
       <div className="pointer-events-auto flex items-center gap-3 pl-2">
-        <div className="animate-bag-pop">
+        <div key={step} className="animate-bag-pop">
           <CharacterPortrait speaker={beat.speaker} />
         </div>
         {viewMode === 'portrait' && (

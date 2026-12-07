@@ -10,6 +10,7 @@ import { EarnGame } from './games';
 import { DuelOverlay, KingdomCard, Leaderboard, RivalsPanel } from './ui';
 import { VillageScene } from './village3d/VillageScene';
 import { StoryOverlay } from './village3d/StoryOverlay';
+import { FirstRunGuide } from './village3d/FirstRunGuide';
 import { useDeviceView } from './village3d/orientation';
 
 type Send = (m: ClientMsg) => void;
@@ -66,7 +67,32 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
   const [emblem, setEmblem] = useState(KINGDOM_EMBLEMS[0]);
   const [character, setCharacter] = useState<CharacterId>('villager');
   const [mode, setMode] = useState<'create' | 'join'>('create');
-  const [storyDone, setStoryDone] = useState(false);
+  // Intro flow: first timers go story, then the first-run guide, then the
+  // create/join sheet. Returning players land straight on the sheet; both the
+  // story and the guide stay replayable from the home screen.
+  const [phase, setPhase] = useState<'story' | 'guide' | 'sheet'>(() => {
+    try {
+      return localStorage.getItem('hk-story-seen') === '1' ? 'sheet' : 'story';
+    } catch {
+      return 'story';
+    }
+  });
+  const enterFromStory = () => {
+    try {
+      localStorage.setItem('hk-story-seen', '1');
+    } catch {}
+    let guideSeen = false;
+    try {
+      guideSeen = localStorage.getItem('hk-guide-seen') === '1';
+    } catch {}
+    setPhase(guideSeen ? 'sheet' : 'guide');
+  };
+  const finishGuide = () => {
+    try {
+      localStorage.setItem('hk-guide-seen', '1');
+    } catch {}
+    setPhase('sheet');
+  };
   // Autonomous game day/night clock + alternating full/half moon phases.
   const [gameTick, setGameTick] = useState(0);
   useEffect(() => {
@@ -105,7 +131,7 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
     buildingPoints: 5,
     kingdomPoints: 65,
     duelWins: 0,
-    level: 1, xp: 0, xpToNext: 100, attack: 10, defense: 18, strength: 28, militaryReady: false,
+    level: 1, xp: 0, xpToNext: 100, attack: 10, defense: 18, strength: 28, militaryReady: true,
     powers: [],
     allyId: 'demo-ally',
     frozenUntilRound: 0,
@@ -118,7 +144,9 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-[#09142e]">
-      {/* Immediate full-viewport rotating 3D snowy village */}
+      {/* Immediate full-viewport rotating 3D snowy village, with a slow
+          cinematic entrance the first time the home screen mounts. */}
+      <div className="h-full w-full animate-village-in">
       <VillageScene
         player={previewPlayer}
         darkness={darkness}
@@ -146,12 +174,13 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
           playSfx('click');
           setVisitNotice(
             isAlly
-              ? `${neighbor.name} is your ally — join a room to visit & gift!`
+              ? `${neighbor.name} is your ally, join a room to visit and gift!`
               : `${neighbor.name} is a rival kingdom on the horizon.`
           );
           setTimeout(() => setVisitNotice(null), 3200);
         }}
       />
+      </div>
 
       {/* Top floating RPG title + controls */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/70 via-black/30 to-transparent px-3 pb-6 pt-3 text-white sm:px-5">
@@ -172,11 +201,12 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
           <button
             onClick={() => {
               playSfx('click');
-              setStoryDone((v) => !v);
+              setPhase('story');
             }}
+            title="Replay the story"
             className="rounded-full border border-amber-300/50 bg-[#c0392b] px-3 py-1 text-xs font-black text-white shadow active:scale-95"
           >
-            {storyDone ? 'Story' : 'Play'}
+            📖 Story
           </button>
         </div>
       </header>
@@ -187,10 +217,16 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
         </div>
       )}
 
-      {/* Story Mode with animated characters & cloud speech bubbles, or Create/Join Kingdom sheet */}
-      {!storyDone ? (
-        <StoryOverlay viewMode={view.mode} onEnterGame={() => setStoryDone(true)} />
-      ) : (
+      {/* Story Mode with animated characters and cloud speech bubbles,
+          then the first-run guide, then the Create/Join Kingdom sheet.
+          Each step fades in on its own so the handoff feels smooth. */}
+      {phase === 'story' && (
+        <StoryOverlay viewMode={view.mode} onEnterGame={enterFromStory} />
+      )}
+      {phase === 'guide' && (
+        <FirstRunGuide viewMode={view.mode} onDone={finishGuide} />
+      )}
+      {phase === 'sheet' && (
         <div
           className={`fixed z-20 ${
             view.mode === 'portrait'
@@ -240,6 +276,16 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
                 : { type: 'join-room', code, name, color, emblem, character }); }}
               className="mt-4 w-full rounded-2xl bg-[#c0392b] py-3 text-base font-black text-white shadow-lg disabled:opacity-50 active:scale-95">
               {mode === 'create' ? '🎅 Create my kingdom' : '🎄 Join the kingdom'}
+            </button>
+
+            <button
+              onClick={() => {
+                playSfx('click');
+                setPhase('guide');
+              }}
+              className="mt-2 w-full text-center text-xs font-extrabold text-amber-200 underline-offset-2 hover:underline"
+            >
+              New here? How to play
             </button>
 
             <div className="mt-4 rounded-2xl bg-black/30 p-3 text-sm text-white/90">
