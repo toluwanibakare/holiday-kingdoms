@@ -72,6 +72,9 @@ interface Player {
   socket: WebSocket | null;
   coins: number;
   bricks: number;
+  wood: number;
+  trees: number[];
+  plotLayout: Record<string, number>;
   buildings: Record<string, number>;
   powers: PowerKind[];
   duelWins: number;
@@ -132,7 +135,8 @@ function kingdomPoints(p: Player): number {
 function publicPlayer(p: Player): PlayerPublic {
   return {
     id: p.id, name: p.name, color: p.color, emblem: p.emblem, character: p.character, isHost: p.isHost,
-    connected: p.connected, coins: p.coins, bricks: p.bricks,
+    connected: p.connected, coins: p.coins, bricks: p.bricks, wood: p.wood,
+    trees: [...p.trees], plotLayout: { ...p.plotLayout },
     buildings: { ...p.buildings }, buildingPoints: buildingPoints(p),
     kingdomPoints: kingdomPoints(p), duelWins: p.duelWins, powers: [...p.powers],
     allyId: p.allyId, frozenUntilRound: p.frozenUntilRound,
@@ -229,11 +233,22 @@ function removePlayer(room: Room, p: Player) {
   }
 }
 
+const DEFAULT_TREES = [0, 1, 2, 3, 4, 5, 6, 7];
+const DEFAULT_PLOT_LAYOUT: Record<string, number> = {
+  cottage: 0,
+  bakery: 1,
+  market: 2,
+  tower: 3,
+  castle: 4,
+};
+
 function newPlayer(name: string, color: string, emblem: string, isHost: boolean, character?: string): Player {
   const p: Player = {
     id: uid(), name: name.trim().slice(0, 16) || 'Player', color, emblem,
     character: characterDef(character).id, isHost,
-    connected: true, socket: null, coins: 0, bricks: 0, buildings: {}, powers: [],
+    connected: true, socket: null, coins: 0, bricks: 0, wood: 0,
+    trees: [...DEFAULT_TREES], plotLayout: { ...DEFAULT_PLOT_LAYOUT },
+    buildings: { cottage: 1 }, powers: [],
     duelWins: 0, allyId: null, frozenUntilRound: 0, duelCooldownUntil: 0,
     doubleCoinsArmed: false, roundScore: 0, roundDone: false, giftedThisRound: false,
     roundPrivate: null, gameState: {},
@@ -249,7 +264,9 @@ function startGame(room: Room) {
   room.round = 0;
   room.winnerId = null;
   for (const p of room.players.values()) {
-    p.coins = 0; p.bricks = 0; p.buildings = {}; p.powers = [];
+    p.coins = 0; p.bricks = 0; p.wood = 0;
+    p.trees = [...DEFAULT_TREES]; p.plotLayout = { ...DEFAULT_PLOT_LAYOUT };
+    p.buildings = { cottage: 1 }; p.powers = [];
     p.duelWins = 0; p.allyId = null; p.frozenUntilRound = 0; p.duelCooldownUntil = 0;
     p.doubleCoinsArmed = false; p.roundScore = 0; p.roundDone = false;
     p.giftedThisRound = false; p.gameState = {};
@@ -577,7 +594,9 @@ function resolveDuel(room: Room) {
   let stolen = 0;
   if (winner && loser) {
     const hasTower = (loser.buildings.tower || 0) > 0;
-    const rate = hasTower ? 0.07 : 0.15;
+    const baseRate = hasTower ? 0.07 : 0.15;
+    const treeProtection = Math.min(0.3, loser.trees.length * 0.03);
+    const rate = baseRate * (1 - treeProtection);
     stolen = Math.floor(loser.coins * rate);
     const shieldIdx = loser.powers.indexOf('shield');
     if (shieldIdx >= 0 && stolen > 0) {
@@ -867,11 +886,36 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
       if (room.phase !== 'build') { err(player, 'You can only buy during the build phase.'); break; }
       const def = BUILDINGS.find((b) => b.id === msg.building);
       if (!def) break;
-      if (player.coins < def.coins || player.bricks < def.bricks) { err(player, 'Not enough coins or bricks for that building.'); break; }
+      if (player.coins < def.coins || player.bricks + player.wood < def.bricks) {
+        err(player, 'Not enough coins, bricks, or wood for that building.');
+        break;
+      }
       player.coins -= def.coins;
-      player.bricks -= def.bricks;
+      const bricksUsed = Math.min(player.bricks, def.bricks);
+      const woodUsed = def.bricks - bricksUsed;
+      player.bricks -= bricksUsed;
+      player.wood -= woodUsed;
       player.buildings[def.id] = (player.buildings[def.id] || 0) + 1;
       log(room, `${player.name} built a ${def.name}.`);
+      broadcast(room);
+      break;
+    }
+    case 'chop-tree': {
+      if (!room || !player) break;
+      const idx = player.trees.indexOf(msg.treeIndex);
+      if (idx === -1) break;
+      player.trees.splice(idx, 1);
+      player.wood += 15;
+      log(room, `${player.name} chopped a pine tree for 15 wood.`);
+      broadcast(room);
+      break;
+    }
+    case 'swap-plots': {
+      if (!room || !player) break;
+      if (!(msg.a in player.plotLayout) || !(msg.b in player.plotLayout)) break;
+      const tmp = player.plotLayout[msg.a];
+      player.plotLayout[msg.a] = player.plotLayout[msg.b];
+      player.plotLayout[msg.b] = tmp;
       broadcast(room);
       break;
     }

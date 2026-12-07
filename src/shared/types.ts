@@ -133,6 +133,9 @@ export interface PlayerPublic {
   connected: boolean;
   coins: number;
   bricks: number;
+  wood: number;
+  trees: number[];
+  plotLayout: Record<string, number>;
   buildings: Record<string, number>;
   buildingPoints: number;
   kingdomPoints: number;
@@ -251,6 +254,8 @@ export type ClientMsg =
   | { type: 'scrabble-word'; word: string }
   | { type: 'ayo-move'; pit: number }
   | { type: 'buy'; building: string }
+  | { type: 'chop-tree'; treeIndex: number }
+  | { type: 'swap-plots'; a: string; b: string }
   | { type: 'duel-challenge'; targetId: string }
   | { type: 'duel-accept'; duelId: string }
   | { type: 'duel-decline'; duelId: string }

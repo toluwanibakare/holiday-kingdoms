@@ -24,6 +24,9 @@ export const SHOWCASE_NEIGHBORS: PlayerPublic[] = [
     connected: true,
     coins: 120,
     bricks: 70,
+    wood: 30,
+    trees: [0, 1, 2, 3, 4, 5],
+    plotLayout: { cottage: 0, bakery: 1, market: 2, tower: 3, castle: 4 },
     buildings: { cottage: 2, bakery: 1, market: 1, castle: 1 },
     buildingPoints: 70,
     kingdomPoints: 195,
@@ -47,6 +50,9 @@ export const SHOWCASE_NEIGHBORS: PlayerPublic[] = [
     connected: true,
     coins: 95,
     bricks: 50,
+    wood: 15,
+    trees: [0, 1, 2, 3, 4, 5, 6],
+    plotLayout: { cottage: 0, bakery: 1, market: 2, tower: 3, castle: 4 },
     buildings: { cottage: 1, tower: 1, castle: 1 },
     buildingPoints: 65,
     kingdomPoints: 165,
@@ -70,6 +76,9 @@ export const SHOWCASE_NEIGHBORS: PlayerPublic[] = [
     connected: true,
     coins: 140,
     bricks: 80,
+    wood: 45,
+    trees: [0, 1, 2, 3, 4],
+    plotLayout: { cottage: 0, bakery: 1, market: 2, tower: 3, castle: 4 },
     buildings: { cottage: 2, market: 1, tower: 1 },
     buildingPoints: 45,
     kingdomPoints: 185,
@@ -150,7 +159,7 @@ export function NeighborKingdoms({
             </mesh>
 
             {/* Floating username & ally/rival tag above the island */}
-            <Html position={[0, 3.1, 0]} center distanceFactor={28}>
+            <Html position={[0, 3.1, 0]} center distanceFactor={28} zIndexRange={[5, 0]}>
               <button
                 onClick={() => onSelectNeighbor?.(p, isAlly)}
                 className={`flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-black shadow-lg backdrop-blur-sm transition active:scale-95 ${

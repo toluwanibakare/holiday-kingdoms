@@ -9,6 +9,7 @@ import { BUILDINGS } from '../../shared/types';
 import { playSfx } from '../audio';
 import { Terrain } from './Terrain';
 import { BuildingPlot } from './Buildings3D';
+import { EmblemStatue } from './EmblemStatue';
 import { PlayerAvatar } from './Villagers';
 import { CoinCounter } from '../effects';
 import { PLOT_ORDER, getBuildingDef, lerpNumber, mixHex } from './layout';
@@ -47,9 +48,12 @@ function ResponsiveCameraRig({ preset }: { preset: CameraPreset }) {
 export interface VillageSceneProps {
   player: PlayerPublic;
   darkness: number;
+  moonPhase?: 'full' | 'half';
   mode?: 'landing' | 'play';
   canBuild?: boolean;
   onBuy?: (buildingId: string) => void;
+  onChopTree?: (treeIndex: number) => void;
+  onSwapPlots?: (a: string, b: string) => void;
   neighbors?: PlayerPublic[];
   onSelectNeighbor?: (player: PlayerPublic, isAlly: boolean) => void;
   subtitle?: string;
@@ -59,9 +63,12 @@ export interface VillageSceneProps {
 export function VillageScene({
   player,
   darkness,
+  moonPhase = 'full',
   mode = 'play',
   canBuild = false,
   onBuy,
+  onChopTree,
+  onSwapPlots,
   neighbors,
   onSelectNeighbor,
   subtitle,
@@ -69,21 +76,27 @@ export function VillageScene({
 }: VillageSceneProps) {
   const preset = useDeviceView();
   const [selectedId, setSelectedId] = useState<string>(mode === 'landing' ? '' : 'cottage');
+  const [rearrangeMode, setRearrangeMode] = useState(false);
+  const [swapFirst, setSwapFirst] = useState<string | null>(null);
   const [autoRotate, setAutoRotate] = useState<boolean>(mode === 'landing');
   const effectiveNeighbors = neighbors ?? (mode === 'landing' ? SHOWCASE_NEIGHBORS : []);
 
+  const towerCount = player.buildings.tower || 0;
+  // Watch Towers reduce darkness around your kingdom at night.
+  const effectiveDarkness = Math.max(0, darkness - towerCount * 0.14);
+
   // Ease the 3D sky and lights toward the target darkness instead of jumping
   // a full round at a time, so the day to night shift reads as a transition.
-  const smoothRef = useRef(darkness);
-  const [smoothDark, setSmoothDark] = useState(darkness);
+  const smoothRef = useRef(effectiveDarkness);
+  const [smoothDark, setSmoothDark] = useState(effectiveDarkness);
   useEffect(() => {
     let raf = 0;
     const step = () => {
       const cur = smoothRef.current;
-      const next = cur + (darkness - cur) * 0.1;
-      if (Math.abs(darkness - next) < 0.004) {
-        smoothRef.current = darkness;
-        setSmoothDark(darkness);
+      const next = cur + (effectiveDarkness - cur) * 0.1;
+      if (Math.abs(effectiveDarkness - next) < 0.004) {
+        smoothRef.current = effectiveDarkness;
+        setSmoothDark(effectiveDarkness);
         return;
       }
       smoothRef.current = next;
@@ -92,7 +105,7 @@ export function VillageScene({
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [darkness]);
+  }, [effectiveDarkness]);
   const dark = smoothDark;
 
   // Track which building just grew, so its 3D plot pops with a sparkle burst.
@@ -120,15 +133,18 @@ export function VillageScene({
     }
   }, [player.buildings]);
 
-  const skyHex = useMemo(() => mixHex('#72b7df', '#09142e', dark), [dark]);
-  const ambientIntensity = lerpNumber(0.95, 0.42, dark);
-  const sunIntensity = lerpNumber(1.65, 0.62, dark);
+  const moonLightScale = moonPhase === 'full' ? 1.0 : 0.72;
+  const skyHex = useMemo(() => mixHex('#72b7df', moonPhase === 'full' ? '#0d1b3d' : '#060c1d', dark), [dark, moonPhase]);
+  const ambientIntensity = lerpNumber(0.95, 0.44 * moonLightScale, dark);
+  const sunIntensity = lerpNumber(1.65, 0.68 * moonLightScale, dark);
   const sunColor = useMemo(() => mixHex('#fff5e0', '#8fb6ff', dark), [dark]);
 
+  const trees = player.trees ?? [0, 1, 2, 3, 4, 5, 6, 7];
+  const protectionPct = Math.min(80, trees.length * 3 + (towerCount > 0 ? 50 : 0));
   const selectedDef = getBuildingDef(selectedId);
   const selectedOwned = player.buildings[selectedId] || 0;
   const canAfford = selectedDef
-    ? player.coins >= selectedDef.coins && player.bricks >= selectedDef.bricks
+    ? player.coins >= selectedDef.coins && (player.bricks + (player.wood || 0)) >= selectedDef.bricks
     : false;
 
   const fallbackView = (
@@ -165,14 +181,23 @@ export function VillageScene({
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5">
-            <span className="rounded-xl border border-amber-300/40 bg-[#1a2232]/85 px-2.5 py-1 text-xs font-black text-amber-300 backdrop-blur-sm">
+            <span className="rounded-xl border border-amber-300/40 bg-[#1a2232]/85 px-2 py-1 text-xs font-black text-amber-300 backdrop-blur-sm">
               <CoinCounter value={player.coins} size={14} />
             </span>
-            <span className="rounded-xl border border-stone-300/30 bg-[#1a2232]/85 px-2.5 py-1 text-xs font-black text-stone-200 backdrop-blur-sm">
+            <span className="rounded-xl border border-stone-300/30 bg-[#1a2232]/85 px-2 py-1 text-xs font-black text-stone-200 backdrop-blur-sm">
               🧱 {player.bricks}
             </span>
-            <span className="hidden rounded-xl border border-emerald-300/30 bg-[#1a2232]/85 px-2.5 py-1 text-xs font-black text-emerald-300 backdrop-blur-sm sm:inline">
-              👑 {player.kingdomPoints} pts
+            <span className="rounded-xl border border-amber-700/50 bg-[#1a2232]/85 px-2 py-1 text-xs font-black text-amber-200 backdrop-blur-sm">
+              🪵 {player.wood || 0}
+            </span>
+            <span
+              title={`${trees.length} trees (+${trees.length * 3}%) ${towerCount > 0 ? '+ Tower (+50%)' : ''}`}
+              className="hidden rounded-xl border border-sky-300/35 bg-[#1a2232]/85 px-2 py-1 text-xs font-black text-sky-200 backdrop-blur-sm sm:inline"
+            >
+              🛡️ {protectionPct}%
+            </span>
+            <span className="hidden rounded-xl border border-white/20 bg-[#1a2232]/85 px-2 py-1 text-xs font-bold text-white/90 backdrop-blur-sm md:inline">
+              {dark < 0.45 ? '☀️ Day' : moonPhase === 'full' ? '🌕 Full Moon' : '🌗 Half Moon'}
             </span>
           </div>
         </div>
@@ -216,7 +241,19 @@ export function VillageScene({
             <ThreeStars radius={40} depth={12} count={520} factor={2.6} saturation={0.25} fade />
           )}
 
-          <Terrain darkness={dark} />
+          <Terrain
+            darkness={dark}
+            moonPhase={moonPhase}
+            trees={trees}
+            onChopTree={canBuild ? onChopTree : undefined}
+          />
+
+          <EmblemStatue
+            emblem={player.emblem}
+            kingdomColor={player.color}
+            kingdomName={player.name}
+            darkness={dark}
+          />
 
           {effectiveNeighbors.length > 0 && (
             <NeighborKingdoms
@@ -232,14 +269,25 @@ export function VillageScene({
               key={id}
               buildingId={id}
               count={player.buildings[id] || 0}
-              selected={selectedId === id}
+              selected={selectedId === id || swapFirst === id}
               darkness={dark}
               kingdomColor={player.color}
+              plotLayout={player.plotLayout}
               justBuilt={justBuilt?.id === id}
               justBuiltKey={justBuilt?.key ?? 0}
               onSelect={(picked) => {
                 playSfx('click');
                 setAutoRotate(false);
+                if (rearrangeMode && onSwapPlots) {
+                  if (!swapFirst) {
+                    setSwapFirst(picked);
+                  } else {
+                    if (swapFirst !== picked) onSwapPlots(swapFirst, picked);
+                    setSwapFirst(null);
+                    setRearrangeMode(false);
+                  }
+                  return;
+                }
                 setSelectedId(picked);
               }}
             />
@@ -266,17 +314,9 @@ export function VillageScene({
         </Canvas>
       </WebGLErrorBoundary>
 
-      {/* Floating Building Inspector card (adapts placement for portrait vs landscape) */}
-      {selectedDef && (
-        <div
-          className={`absolute z-10 w-60 rounded-2xl border-2 border-amber-300/65 bg-[#141a26]/92 p-3 text-white shadow-2xl backdrop-blur-md ${
-            isLanding
-              ? 'right-3 top-16'
-              : preset.mode === 'portrait'
-                ? 'left-3 top-16'
-                : 'right-3 top-16'
-          }`}
-        >
+      {/* Floating Building Inspector card — anchored on the LEFT so right-side panels never cover it */}
+      {selectedDef && !rearrangeMode && (
+        <div className="absolute left-3 top-16 z-10 w-60 rounded-2xl border-2 border-amber-300/65 bg-[#141a26]/92 p-3 text-white shadow-2xl backdrop-blur-md">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/20 text-2xl">
@@ -330,13 +370,29 @@ export function VillageScene({
       {!isLanding && (
         <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-2.5 pb-2.5 pt-6">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {canBuild && onSwapPlots && (
+              <button
+                onClick={() => {
+                  playSfx('click');
+                  setRearrangeMode((v) => !v);
+                  setSwapFirst(null);
+                }}
+                className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-[11px] font-black uppercase tracking-wider active:scale-95 ${
+                  rearrangeMode
+                    ? 'border-amber-300 bg-amber-400 text-[#3a2500]'
+                    : 'border-white/20 bg-[#161d2b]/90 text-amber-300'
+                }`}
+              >
+                {rearrangeMode ? (swapFirst ? 'Tap 2nd Plot' : 'Tap 1st Plot') : '🔀 Move'}
+              </button>
+            )}
             <span className="shrink-0 rounded-xl bg-amber-500/20 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
               Upgrades
             </span>
             {BUILDINGS.map((b) => {
               const owned = player.buildings[b.id] || 0;
               const active = selectedId === b.id;
-              const afford = player.coins >= b.coins && player.bricks >= b.bricks;
+              const afford = player.coins >= b.coins && (player.bricks + (player.wood || 0)) >= b.bricks;
               return (
                 <button
                   key={b.id}

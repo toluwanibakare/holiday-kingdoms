@@ -274,47 +274,187 @@ function Landmarks({ darkness }: { darkness: number }) {
   );
 }
 
+function createSnowflakeSprite(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.45, 'rgba(235,248,255,0.85)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function SnowParticles() {
   const count = 220;
+  const puffCount = 18;
   const pointsRef = useRef<THREE.Points>(null);
+  const puffGroupRef = useRef<THREE.Group>(null);
+  const sprite = useMemo(() => createSnowflakeSprite(), []);
 
   const positions = useMemo(() => {
     const arr = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      arr[i * 3] = (Math.random() - 0.5) * 28;
+      arr[i * 3] = (Math.random() - 0.5) * 26;
       arr[i * 3 + 1] = Math.random() * 15 + 0.5;
-      arr[i * 3 + 2] = (Math.random() - 0.5) * 28;
+      arr[i * 3 + 2] = (Math.random() - 0.5) * 26;
     }
     return arr;
   }, []);
 
+  // Pool of ground touchdown puff states: [x, z, age] (age < 0 means inactive)
+  const puffs = useRef<{ x: number; z: number; age: number }[]>(
+    Array.from({ length: puffCount }, () => ({ x: 0, z: 0, age: -1 }))
+  );
+  const nextPuff = useRef(0);
+
   useFrame((_, delta) => {
     const pts = pointsRef.current;
-    if (!pts) return;
-    const attr = pts.geometry.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < count; i++) {
-      let y = attr.getY(i) - delta * (1.2 + (i % 5) * 0.18);
-      let x = attr.getX(i) + Math.sin(y + i) * delta * 0.25;
-      if (y < 0.1) {
-        y = 15;
-        x = (Math.random() - 0.5) * 28;
+    if (pts) {
+      const attr = pts.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < count; i++) {
+        let y = attr.getY(i) - delta * (1.25 + (i % 5) * 0.18);
+        let x = attr.getX(i) + Math.sin(y * 1.4 + i) * delta * 0.25;
+        const z = attr.getZ(i);
+        if (y <= 0.12) {
+          // Trigger a snow touchdown puff if landing on the island
+          if (x * x + z * z < 144) {
+            const p = puffs.current[nextPuff.current];
+            p.x = x;
+            p.z = z;
+            p.age = 0;
+            nextPuff.current = (nextPuff.current + 1) % puffCount;
+          }
+          y = 15;
+          x = (Math.random() - 0.5) * 26;
+        }
+        attr.setXY(i, x, y);
       }
-      attr.setXY(i, x, y);
+      attr.needsUpdate = true;
     }
-    attr.needsUpdate = true;
+
+    const pg = puffGroupRef.current;
+    if (pg) {
+      for (let i = 0; i < puffCount; i++) {
+        const mesh = pg.children[i] as THREE.Mesh | undefined;
+        const p = puffs.current[i];
+        if (!mesh) continue;
+        if (p.age < 0) {
+          mesh.visible = false;
+          continue;
+        }
+        p.age += delta * 2.2;
+        if (p.age >= 1) {
+          p.age = -1;
+          mesh.visible = false;
+          continue;
+        }
+        mesh.visible = true;
+        mesh.position.set(p.x, 0.08 + p.age * 0.08, p.z);
+        const s = 0.4 + p.age * 1.4;
+        mesh.scale.set(s, s, 1);
+        (mesh.material as THREE.MeshBasicMaterial).opacity = (1 - p.age) * 0.55;
+      }
+    }
   });
 
   return (
-    <points ref={pointsRef}>
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" count={count} array={positions} itemSize={3} />
-      </bufferGeometry>
-      <pointsMaterial color="#ffffff" size={0.18} transparent opacity={0.85} sizeAttenuation />
-    </points>
+    <group>
+      <points ref={pointsRef}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" count={count} array={positions} itemSize={3} />
+        </bufferGeometry>
+        <pointsMaterial
+          map={sprite}
+          color="#ffffff"
+          size={0.34}
+          transparent
+          opacity={0.9}
+          alphaTest={0.01}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          sizeAttenuation
+        />
+      </points>
+      <group ref={puffGroupRef}>
+        {Array.from({ length: puffCount }).map((_, i) => (
+          <mesh key={i} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
+            <ringGeometry args={[0.06, 0.14, 12]} />
+            <meshBasicMaterial color="#eef7ff" transparent opacity={0.5} depthWrite={false} />
+          </mesh>
+        ))}
+      </group>
+    </group>
   );
 }
 
-export function Terrain({ darkness }: { darkness: number }) {
+// Sun by day; Full Moon or Half Moon by night.
+function SkyBodies({ darkness, moonPhase }: { darkness: number; moonPhase: 'full' | 'half' }) {
+  const isNight = darkness >= 0.45;
+  return (
+    <group>
+      {/* Golden Sun */}
+      {!isNight && (
+        <mesh position={[18, 17 - darkness * 8, -18]}>
+          <sphereGeometry args={[1.6, 16, 16]} />
+          <meshStandardMaterial color="#ffe57f" emissive="#ffb300" emissiveIntensity={1.6} />
+        </mesh>
+      )}
+      {/* Moon (Full or Half) */}
+      {isNight && (
+        <group position={[-16, 12 + darkness * 5, -20]}>
+          <mesh>
+            <sphereGeometry args={[1.45, 18, 18]} />
+            <meshStandardMaterial
+              color="#eef6ff"
+              emissive="#b9d8ff"
+              emissiveIntensity={moonPhase === 'full' ? 1.35 : 0.75}
+            />
+          </mesh>
+          {/* Dark shadow crescent mask for Half Moon */}
+          {moonPhase === 'half' && (
+            <mesh position={[0.65, 0.08, 0.55]}>
+              <sphereGeometry args={[1.38, 16, 16]} />
+              <meshStandardMaterial color="#0b152c" roughness={1} />
+            </mesh>
+          )}
+        </group>
+      )}
+    </group>
+  );
+}
+
+function TreeStump({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
+  return (
+    <group position={position} scale={scale}>
+      <mesh position={[0, 0.16, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.2, 0.28, 0.32, 8]} />
+        <meshStandardMaterial color="#6e4526" roughness={0.9} />
+      </mesh>
+      <mesh position={[0, 0.33, 0]}>
+        <cylinderGeometry args={[0.18, 0.18, 0.03, 8]} />
+        <meshStandardMaterial color="#e6c89c" roughness={0.8} />
+      </mesh>
+    </group>
+  );
+}
+
+export function Terrain({
+  darkness,
+  moonPhase = 'full',
+  trees = [0, 1, 2, 3, 4, 5, 6, 7],
+  onChopTree,
+}: {
+  darkness: number;
+  moonPhase?: 'full' | 'half';
+  trees?: number[];
+  onChopTree?: (treeIndex: number) => void;
+}) {
   const tex = useMemo(() => getVillageTextures(), []);
   const waterMat = useMemo(() => createIceWaterMaterial(darkness), []);
 
@@ -408,11 +548,33 @@ export function Terrain({ darkness }: { darkness: number }) {
       <Fountain darkness={darkness} />
       <HarborDockAndBoat />
       <Landmarks darkness={darkness} />
-      <Villagers />
+      <Villagers isNight={darkness > 0.55} />
+      <SkyBodies darkness={darkness} moonPhase={moonPhase} />
 
-      {pineSpots.map((p, idx) => (
-        <PineTree key={idx} position={p.pos} scale={p.scale} />
-      ))}
+      {pineSpots.map((p, idx) =>
+        trees.includes(idx) ? (
+          <group
+            key={idx}
+            onClick={(e) => {
+              if (!onChopTree) return;
+              e.stopPropagation();
+              onChopTree(idx);
+            }}
+            onPointerOver={(e) => {
+              if (!onChopTree) return;
+              e.stopPropagation();
+              document.body.style.cursor = 'pointer';
+            }}
+            onPointerOut={() => {
+              document.body.style.cursor = 'auto';
+            }}
+          >
+            <PineTree position={p.pos} scale={p.scale} />
+          </group>
+        ) : (
+          <TreeStump key={idx} position={p.pos} scale={p.scale} />
+        )
+      )}
 
       <Lamppost position={[-1.75, 0.02, 1.75]} darkness={darkness} />
       <Lamppost position={[1.75, 0.02, 1.75]} darkness={darkness} />

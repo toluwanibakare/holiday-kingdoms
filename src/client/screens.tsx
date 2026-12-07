@@ -1,5 +1,5 @@
 // Screens: home (create/join), lobby, earn rounds, build phase, end screen.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CharacterId, ClientMsg, PlayerPublic, PowerKind, RoomPublic } from '../shared/types';
 import { BUILDINGS, CHARACTERS, characterDef, GAME_NAMES, GAME_PAYS, KINGDOM_COLORS, KINGDOM_EMBLEMS, POWER_DESCS, POWER_ICONS, POWER_NAMES } from '../shared/types';
 import type { GameSocket } from './ws';
@@ -67,7 +67,24 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
   const [character, setCharacter] = useState<CharacterId>('villager');
   const [mode, setMode] = useState<'create' | 'join'>('create');
   const [storyDone, setStoryDone] = useState(false);
-  const [darkness, setDarkness] = useState(0.18);
+  // Autonomous game day/night clock + alternating full/half moon phases.
+  const [gameTick, setGameTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setGameTick((t) => t + 1), 1500);
+    return () => window.clearInterval(id);
+  }, []);
+  const cyclePos = (gameTick % 24) / 24;
+  const darkness = (Math.sin(cyclePos * Math.PI * 2 - Math.PI / 2) + 1) / 2;
+  const moonPhase: 'full' | 'half' = Math.floor(gameTick / 24) % 2 === 0 ? 'full' : 'half';
+
+  const [previewTrees, setPreviewTrees] = useState<number[]>([0, 1, 2, 3, 4, 5, 6, 7]);
+  const [previewWood, setPreviewWood] = useState(0);
+  const [previewCoins, setPreviewCoins] = useState(60);
+  const [previewBricks, setPreviewBricks] = useState(10);
+  const [previewBuildings, setPreviewBuildings] = useState<Record<string, number>>({ cottage: 1 });
+  const [previewLayout, setPreviewLayout] = useState<Record<string, number>>({
+    cottage: 0, bakery: 1, market: 2, tower: 3, castle: 4,
+  });
   const [visitNotice, setVisitNotice] = useState<string | null>(null);
   const nameOk = name.trim().length >= 2;
 
@@ -79,12 +96,15 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
     character,
     isHost: true,
     connected: true,
-    coins: 150,
-    bricks: 95,
-    buildings: { cottage: 2, bakery: 1, market: 1, tower: 1, castle: 1 },
-    buildingPoints: 90,
-    kingdomPoints: 240,
-    duelWins: 2,
+    coins: previewCoins,
+    bricks: previewBricks,
+    wood: previewWood,
+    trees: previewTrees,
+    plotLayout: previewLayout,
+    buildings: previewBuildings,
+    buildingPoints: 5,
+    kingdomPoints: 65,
+    duelWins: 0,
     powers: [],
     allyId: 'demo-ally',
     frozenUntilRound: 0,
@@ -101,7 +121,26 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
       <VillageScene
         player={previewPlayer}
         darkness={darkness}
+        moonPhase={moonPhase}
         mode="landing"
+        canBuild
+        onBuy={(buildingId) => {
+          const def = BUILDINGS.find((b) => b.id === buildingId);
+          if (!def || previewCoins < def.coins || previewBricks + previewWood < def.bricks) return;
+          setPreviewCoins((c) => c - def.coins);
+          const bUsed = Math.min(previewBricks, def.bricks);
+          setPreviewBricks((b) => b - bUsed);
+          setPreviewWood((w) => w - (def.bricks - bUsed));
+          setPreviewBuildings((cur) => ({ ...cur, [buildingId]: (cur[buildingId] || 0) + 1 }));
+        }}
+        onChopTree={(treeIdx) => {
+          setPreviewTrees((cur) => (cur.includes(treeIdx) ? cur.filter((t) => t !== treeIdx) : cur));
+          setPreviewWood((w) => w + 15);
+          playSfx('build');
+        }}
+        onSwapPlots={(a, b) => {
+          setPreviewLayout((cur) => ({ ...cur, [a]: cur[b], [b]: cur[a] }));
+        }}
         onSelectNeighbor={(neighbor, isAlly) => {
           playSfx('click');
           setVisitNotice(
@@ -122,19 +161,12 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
               Holiday Kingdoms
             </h1>
             <p className="text-[10px] font-bold text-white/75">
-              {connected ? 'Live 3D Snowy Village' : "Connecting to Santa's server..."}
+              {connected ? (darkness < 0.45 ? '☀️ Snowy Day · Tap trees to chop wood' : moonPhase === 'full' ? '🌕 Full Moon · Guards on watch' : '🌗 Half Moon · Watch towers help') : "Connecting to Santa's server..."}
             </p>
           </div>
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5">
-          <button
-            onClick={() => setDarkness((d) => (d > 0.5 ? 0.12 : 0.92))}
-            title="Toggle Day / Night"
-            className="rounded-full border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white backdrop-blur-md active:scale-95"
-          >
-            {darkness > 0.5 ? '☀️ Day' : '🌙 Night'}
-          </button>
           <SoundToggle />
           <button
             onClick={() => {
@@ -394,8 +426,14 @@ export function BuildScreen({ sock }: { sock: GameSocket }) {
         <VillageScene
           player={activeVillage}
           darkness={darkness}
+          moonPhase={room.round % 2 === 0 ? 'full' : 'half'}
           canBuild={!isVisitingAlly}
           onBuy={(building) => send({ type: 'buy', building })}
+          onChopTree={(treeIndex) => {
+            playSfx('build');
+            send({ type: 'chop-tree', treeIndex });
+          }}
+          onSwapPlots={(a, b) => send({ type: 'swap-plots', a, b })}
           neighbors={neighbors}
           onSelectNeighbor={(neighbor, isAlly) => {
             if (isAlly) {

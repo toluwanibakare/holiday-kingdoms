@@ -305,12 +305,71 @@ class AudioEngine {
     o1.stop(t + dur + 0.3);
     o2.stop(t + dur + 0.3);
   }
+  playReindeer(): void {
+    if (this.muted || !this.unlocked || !this.ctx || !this.sfxGain) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    const t = this.ctx.currentTime;
+
+    // Low nasal reindeer grunt/snort sweep
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(145, t);
+    osc.frequency.exponentialRampToValueAtTime(82, t + 0.28);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(420, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.14, t + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.38);
+
+    // Gentle breathy snort puff
+    if (this.noise) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noise;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(950, t);
+      bp.Q.value = 1.6;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t + 0.05);
+      ng.gain.linearRampToValueAtTime(0.1, t + 0.09);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      src.start(t + 0.05);
+      src.stop(t + 0.28);
+    }
+
+    // Soft sleigh bell jingle
+    const bell = this.ctx.createOscillator();
+    const bg = this.ctx.createGain();
+    bell.type = 'sine';
+    bell.frequency.setValueAtTime(2200, t + 0.14);
+    bg.gain.setValueAtTime(0.0001, t + 0.14);
+    bg.gain.linearRampToValueAtTime(0.06, t + 0.16);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+    bell.connect(bg);
+    bg.connect(this.sfxGain);
+    bell.start(t + 0.14);
+    bell.stop(t + 0.48);
+  }
 }
 
 const engine = new AudioEngine();
 
 export function playSfx(name: SfxName): void {
   engine.playSfx(name);
+}
+
+export function playReindeerSound(): void {
+  engine.playReindeer();
 }
 
 // Santa's laugh through speech synthesis, deep and slow. Deduped so a gift

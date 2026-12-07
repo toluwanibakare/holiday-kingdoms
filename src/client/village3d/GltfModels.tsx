@@ -56,7 +56,7 @@ export function GltfOrFallback({ url, scale, fallback }: GltfOrFallbackProps) {
   const scene = useGltf(url);
   const instance = useMemo(() => (scene ? scene.clone() : null), [scene]);
   if (!instance) return <>{fallback}</>;
-  return <primitive object={instance} scale={scale} />;
+  return <primitive object={instance} scale={scale} rotation={[0, Math.PI, 0]} />;
 }
 
 // Base scale for each Blender building, matched to the procedural footprint

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { VILLAGE_PLOTS } from './layout';
+import { getPlotConfig } from './layout';
 import { getVillageTextures } from './textures';
 import { BUILDING_GLB, GltfOrFallback, tierScale } from './GltfModels';
 
@@ -13,6 +13,7 @@ interface BuildingMeshProps {
   selected: boolean;
   darkness: number;
   kingdomColor: string;
+  plotLayout?: Record<string, number>;
   justBuilt?: boolean;
   justBuiltKey?: number;
   onSelect: (id: string) => void;
@@ -397,8 +398,8 @@ function CastleModel({ count, darkness, kingdomColor }: { count: number; darknes
   );
 }
 
-export function BuildingPlot({ buildingId, count, selected, darkness, kingdomColor, justBuilt = false, justBuiltKey = 0, onSelect }: BuildingMeshProps) {
-  const plot = VILLAGE_PLOTS[buildingId];
+export function BuildingPlot({ buildingId, count, selected, darkness, kingdomColor, plotLayout, justBuilt = false, justBuiltKey = 0, onSelect }: BuildingMeshProps) {
+  const plot = getPlotConfig(buildingId, plotLayout);
   if (!plot) return null;
 
   // The procedural model stays as the fallback: it renders until the Blender
@@ -444,6 +445,15 @@ export function BuildingPlot({ buildingId, count, selected, darkness, kingdomCol
             fallback={proceduralModel}
           />
         </BuildPop>
+      )}
+      {buildingId === 'tower' && count > 0 && darkness > 0.2 && (
+        <pointLight
+          position={[0, 3.1, 0]}
+          color="#ffd27d"
+          intensity={darkness * (2.5 + count * 1.2)}
+          distance={12}
+          decay={1.6}
+        />
       )}
       <BuildSparkles active={justBuilt} activeKey={justBuiltKey} />
     </group>
