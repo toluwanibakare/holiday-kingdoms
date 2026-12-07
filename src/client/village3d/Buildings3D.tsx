@@ -1,5 +1,6 @@
 // High-detail Clash-style 3D kingdom buildings with PBR textures, chimney smoke, fluttering banners, and glowing night windows.
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { VILLAGE_PLOTS } from './layout';
@@ -12,7 +13,80 @@ interface BuildingMeshProps {
   selected: boolean;
   darkness: number;
   kingdomColor: string;
+  justBuilt?: boolean;
+  justBuiltKey?: number;
   onSelect: (id: string) => void;
+}
+
+// Scale bounce when a building lands: grows from small with an overshoot,
+// then settles at full size. Cheap: one scale per frame for under a second.
+function BuildPop({ active, activeKey, children }: { active: boolean; activeKey: number; children: ReactNode }) {
+  const ref = useRef<THREE.Group>(null);
+  const start = useRef(0);
+  useEffect(() => {
+    if (active) start.current = performance.now();
+  }, [active, activeKey]);
+  useFrame(() => {
+    const g = ref.current;
+    if (!g) return;
+    if (!active) {
+      if (g.scale.x !== 1) g.scale.setScalar(1);
+      return;
+    }
+    const t = Math.min(1, (performance.now() - start.current) / 550);
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    const eased = 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    g.scale.setScalar(Math.max(0.01, eased));
+  });
+  return <group ref={ref}>{children}</group>;
+}
+
+const SPARKLE_DIRS = Array.from({ length: 8 }, (_, i) => {
+  const a = (i / 8) * Math.PI * 2;
+  return [Math.cos(a), Math.sin(a)] as const;
+});
+
+// Eight gold sparks flying out from the plot when a building lands.
+function BuildSparkles({ active, activeKey }: { active: boolean; activeKey: number }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const start = useRef(0);
+  useEffect(() => {
+    if (active) {
+      start.current = performance.now();
+      if (groupRef.current) groupRef.current.visible = true;
+    }
+  }, [active, activeKey]);
+  useFrame(() => {
+    const g = groupRef.current;
+    if (!g) return;
+    if (!active) {
+      g.visible = false;
+      return;
+    }
+    const t = (performance.now() - start.current) / 800;
+    if (t >= 1) {
+      g.visible = false;
+      return;
+    }
+    g.children.forEach((child, i) => {
+      const [dx, dz] = SPARKLE_DIRS[i % SPARKLE_DIRS.length];
+      const r = 0.4 + t * 1.6;
+      child.position.set(dx * r, 0.6 + t * 1.4, dz * r);
+      child.scale.setScalar(Math.max(0.01, 1 - t));
+      child.rotation.y = t * 6;
+    });
+  });
+  return (
+    <group ref={groupRef} visible={false}>
+      {SPARKLE_DIRS.map((_, i) => (
+        <mesh key={i} position={[0, 0.6, 0]}>
+          <octahedronGeometry args={[0.09]} />
+          <meshBasicMaterial color="#ffd147" transparent opacity={0.95} />
+        </mesh>
+      ))}
+    </group>
+  );
 }
 
 function SelectionRing({ radius, selected }: { radius: number; selected: boolean }) {
@@ -323,7 +397,7 @@ function CastleModel({ count, darkness, kingdomColor }: { count: number; darknes
   );
 }
 
-export function BuildingPlot({ buildingId, count, selected, darkness, kingdomColor, onSelect }: BuildingMeshProps) {
+export function BuildingPlot({ buildingId, count, selected, darkness, kingdomColor, justBuilt = false, justBuiltKey = 0, onSelect }: BuildingMeshProps) {
   const plot = VILLAGE_PLOTS[buildingId];
   if (!plot) return null;
 
@@ -363,12 +437,15 @@ export function BuildingPlot({ buildingId, count, selected, darkness, kingdomCol
       {count === 0 ? (
         <EmptyPlot radius={plot.radius} />
       ) : (
-        <GltfOrFallback
-          url={glb.url}
-          scale={glb.scale * tierScale(count)}
-          fallback={proceduralModel}
-        />
+        <BuildPop active={justBuilt} activeKey={justBuiltKey}>
+          <GltfOrFallback
+            url={glb.url}
+            scale={glb.scale * tierScale(count)}
+            fallback={proceduralModel}
+          />
+        </BuildPop>
       )}
+      <BuildSparkles active={justBuilt} activeKey={justBuiltKey} />
     </group>
   );
 }
