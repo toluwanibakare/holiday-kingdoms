@@ -745,10 +745,16 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
     }
     case 'ball-pool-result': {
       if (!room || !player || room.roundGame !== 'ball-pool') break;
-      if (player.roundDone) break;
-      player.gameState.balls = Math.max(0, Math.min(8, Math.floor(msg.balls)));
+      // The client reports its pocketed count live as balls drop, and once
+      // more when it finishes. Keep the best count seen so far. The round
+      // timer scores whatever is on record, so a report that only arrives
+      // after the timer has fired can no longer count, and an early report
+      // must not freeze the count: the first report used to end the
+      // player's scoring for the round, so balls pocketed after it were
+      // lost.
+      const balls = Math.max(0, Math.min(8, Math.floor(msg.balls)));
+      player.gameState.balls = Math.max(player.gameState.balls || 0, balls);
       player.roundScore = player.gameState.balls;
-      player.roundDone = true;
       broadcast(room);
       break;
     }
@@ -787,7 +793,13 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
       // Special card effects (solo race: penalties hit the player).
       if (card.num === 2) drawWhot(player, 2);
       else if (card.num === 5) drawWhot(player, 3);
-      else if (card.num === 8) player.gameState.suspendedUntil = now() + 3000;
+      else if (card.num === 8) {
+        player.gameState.suspendedUntil = now() + 3000;
+        // The suspension ends after 3 seconds, but the client only learns
+        // that from a fresh round private state. Send it once the
+        // suspension lifts, or the hand stays disabled all round.
+        setTimeout(() => refreshWhotPrivate(room, player), 3100);
+      }
       else if (card.num === 14) drawWhot(player, 1);
       player.roundScore = Math.max(0, (player.gameState.played || 0) - (player.gameState.drawn || 0));
       if (hand.length === 0) player.roundDone = true;
@@ -1035,6 +1047,25 @@ function drawWhot(p: Player, n: number) {
     hand.push(deck.pop()!);
   }
   p.gameState.drawn = (p.gameState.drawn || 0) + n;
+}
+
+// Rebuild one player's Whot hand state and send it to them.
+// Used after a Suspension (8): the suspension sets canPlay false in the
+// round private state, and nothing else refreshes that state, so without
+// this the player's hand would stay disabled for the rest of the round
+// even though the suspension only lasts 3 seconds.
+function refreshWhotPrivate(room: Room, p: Player) {
+  if (!rooms.has(room.code)) return;
+  if (room.phase !== 'earn' || room.roundGame !== 'whot') return;
+  if (!room.players.has(p.id) || !p.gameState.hand) return;
+  p.roundPrivate = {
+    game: 'whot',
+    hand: (p.gameState.hand || []).map((c: WhotCard) => ({ ...c })),
+    topCard: { ...p.gameState.topCard },
+    marketCount: (p.gameState.deck || []).length,
+    canPlay: now() >= (p.gameState.suspendedUntil || 0),
+  };
+  sendTo(p, { type: 'state', room: publicRoom(room), youId: p.id, roundPrivate: p.roundPrivate });
 }
 
 // ---------------------------------------------------------------------------
