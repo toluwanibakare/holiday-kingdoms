@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useGameSocket } from './client/ws';
 import { hoHoHo, playSfx, unlockAudio } from './client/audio';
 import { Confetti, GiftBagModal, Snowfall, SoundToggle, Stars } from './client/ui';
+import { CoinCounter } from './client/effects';
 import { BuildScreen, EarnScreen, EndScreen, HomeScreen, LobbyScreen } from './client/screens';
 
 function lerp(a: number, b: number, t: number) {
@@ -83,6 +84,21 @@ export default function App() {
     if (mine?.winner) playSfx('win');
   }, [lastResult, youId]);
 
+  // Coins gained outside a gift bag (a duel steal, an ally gift) chime too.
+  // Gift bag coins are covered by the gift bag chime below, so they are
+  // skipped here while the bag modal is up.
+  const prevCoins = useRef<number | null>(null);
+  const yourCoins = you?.coins;
+  useEffect(() => {
+    if (yourCoins === undefined) return;
+    if (prevCoins.current === null) {
+      prevCoins.current = yourCoins;
+      return;
+    }
+    if (yourCoins > prevCoins.current && !giftBag) playSfx('coin');
+    prevCoins.current = yourCoins;
+  }, [yourCoins, giftBag]);
+
   // A new building on your village plays the build sound.
   const prevBuildings = useRef(0);
   const buildingCount = you ? Object.values(you.buildings).reduce((s, n) => s + n, 0) : 0;
@@ -112,15 +128,26 @@ export default function App() {
 
   return (
     <div className="min-h-full transition-colors duration-1000" style={{ background: bg }}>
-      <Snowfall />
+      {/* Night tint fading in over the day sky, so the day to night shift is
+          a smooth crossfade instead of a jump. */}
+      <div className="pointer-events-none fixed inset-0 transition-opacity duration-1000"
+        style={{ opacity: darkness * 0.55, background: 'linear-gradient(180deg, #050914 0%, #0a1230 100%)' }}
+        aria-hidden="true" />
+      {/* Snowfall gets heavier and windier as night falls. */}
+      <Snowfall density={60 + Math.round(darkness * 70)} wind={darkness} />
       <Stars darkness={darkness} />
-      {room?.phase === 'ended' && <Confetti />}
+      {room?.phase === 'ended' && <Confetti count={64} />}
 
       {/* Top bar once inside a room */}
       {room && (
         <header className="relative z-10 flex items-center justify-between px-4 pt-3 text-white">
           <span className="font-black tracking-wide">🎄 Holiday Kingdoms</span>
           <div className="flex items-center gap-2">
+            {you && (
+              <span className="rounded-full bg-black/30 px-3 py-1 text-sm font-bold">
+                <CoinCounter value={you.coins} size={16} />
+              </span>
+            )}
             <SoundToggle />
             <span className="rounded-full bg-black/30 px-3 py-1 text-sm font-bold">Room {room.code}</span>
           </div>
