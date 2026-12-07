@@ -58,7 +58,7 @@ function CharacterPicker({ value, onChange }: { value: CharacterId; onChange: (c
   );
 }
 
-// ---- Home: full-screen rotating 3D snowy village + Story Mode + Create/Join overlay ----
+// ---- Home: full-screen rotating 3D snowy village + Story Mode + 2-step Kingdom Setup ----
 export function HomeScreen({ send, connected }: { send: Send; connected: boolean }) {
   const view = useDeviceView();
   const [name, setName] = useState('');
@@ -67,6 +67,7 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
   const [emblem, setEmblem] = useState(KINGDOM_EMBLEMS[0]);
   const [character, setCharacter] = useState<CharacterId>('villager');
   const [mode, setMode] = useState<'create' | 'join'>('create');
+  const [setupStep, setSetupStep] = useState<'room' | 'style'>('room');
   // Intro flow: first timers go story, then the first-run guide, then the
   // create/join sheet. Returning players land straight on the sheet; both the
   // story and the guide stay replayable from the home screen.
@@ -93,26 +94,39 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
     } catch {}
     setPhase('sheet');
   };
-  // Autonomous game day/night clock + alternating full/half moon phases.
-  const [gameTick, setGameTick] = useState(0);
+
+  // Calm autonomous 4-minute day/night clock (2m bright snowy day, 2m moonlit night).
+  // Starts at morning daylight (tick 8 of 120) so players always arrive in crisp sunlight.
+  const [gameTick, setGameTick] = useState(8);
   useEffect(() => {
-    const id = window.setInterval(() => setGameTick((t) => t + 1), 1500);
+    const id = window.setInterval(() => setGameTick((t) => t + 1), 2000);
     return () => window.clearInterval(id);
   }, []);
-  const cyclePos = (gameTick % 24) / 24;
+  const cyclePos = (gameTick % 120) / 120;
   const darkness = (Math.sin(cyclePos * Math.PI * 2 - Math.PI / 2) + 1) / 2;
-  const moonPhase: 'full' | 'half' = Math.floor(gameTick / 24) % 2 === 0 ? 'full' : 'half';
+  const moonPhase: 'full' | 'half' = Math.floor(gameTick / 120) % 2 === 0 ? 'full' : 'half';
 
   const [previewTrees, setPreviewTrees] = useState<number[]>([0, 1, 2, 3, 4, 5, 6, 7]);
   const [previewWood, setPreviewWood] = useState(0);
   const [previewCoins, setPreviewCoins] = useState(60);
   const [previewBricks, setPreviewBricks] = useState(10);
-  const [previewBuildings, setPreviewBuildings] = useState<Record<string, number>>({ cottage: 1 });
+  const [previewBuildings, setPreviewBuildings] = useState<Record<string, number>>({ castle: 1 });
   const [previewLayout, setPreviewLayout] = useState<Record<string, number>>({
     cottage: 0, bakery: 1, market: 2, tower: 3, castle: 4,
   });
   const [visitNotice, setVisitNotice] = useState<string | null>(null);
   const nameOk = name.trim().length >= 2;
+  const canSubmit = connected && nameOk && (mode === 'create' || code.length === 4);
+
+  const submitKingdom = () => {
+    if (!canSubmit) return;
+    playSfx('click');
+    send(
+      mode === 'create'
+        ? { type: 'create-room', name, color, emblem, character }
+        : { type: 'join-room', code, name, color, emblem, character }
+    );
+  };
 
   const previewPlayer: PlayerPublic = {
     id: 'preview',
@@ -141,6 +155,15 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
     roundDone: false,
     giftedThisRound: false,
   };
+
+  const skyLabel =
+    darkness < 0.38
+      ? 'Snowy Day'
+      : darkness < 0.6
+        ? 'Winter Twilight'
+        : moonPhase === 'full'
+          ? 'Full Moon'
+          : 'Half Moon';
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-[#09142e]">
@@ -174,7 +197,7 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
           playSfx('click');
           setVisitNotice(
             isAlly
-              ? `${neighbor.name} is your ally, join a room to visit and gift!`
+              ? `${neighbor.name} is your ally. Join a room to visit and trade gifts.`
               : `${neighbor.name} is a rival kingdom on the horizon.`
           );
           setTimeout(() => setVisitNotice(null), 3200);
@@ -182,44 +205,42 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
       />
       </div>
 
-      {/* Top floating RPG title + controls */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/70 via-black/30 to-transparent px-3 pb-6 pt-3 text-white sm:px-5">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-amber-300/40 bg-[#121a2a]/80 px-3 py-1.5 backdrop-blur-md">
-          <span className="text-xl">🎄</span>
+      {/* Top floating winter-royal bar */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-[#071124]/80 via-[#071124]/35 to-transparent px-3 pb-6 pt-3 text-white sm:px-6">
+        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-[#cfa049]/45 bg-[#0f192b]/82 px-3 py-1.5 shadow-[0_8px_24px_rgba(4,10,24,0.45)] backdrop-blur-md">
+          <img src="/logo.svg" alt="Holiday Kingdoms logo" className="h-9 w-9 shrink-0 rounded-full shadow" />
           <div>
-            <h1 className="text-sm font-black leading-none tracking-wide text-amber-200 sm:text-base">
+            <h1 className="font-display text-sm font-extrabold leading-none tracking-tight text-[#fce4a6] sm:text-base">
               Holiday Kingdoms
             </h1>
-            <p className="text-[10px] font-bold text-white/75">
-              {connected ? (darkness < 0.45 ? '☀️ Snowy Day · Tap trees to chop wood' : moonPhase === 'full' ? '🌕 Full Moon · Guards on watch' : '🌗 Half Moon · Watch towers help') : "Connecting to Santa's server..."}
+            <p className="mt-0.5 text-[11px] font-bold text-sky-100/75">
+              {connected ? skyLabel : 'Connecting to Santa server...'}
             </p>
           </div>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1.5">
+        <div className="pointer-events-auto flex items-center gap-2">
           <SoundToggle />
           <button
+            type="button"
             onClick={() => {
               playSfx('click');
-              setPhase('story');
+              setPhase(phase === 'sheet' ? 'story' : 'sheet');
             }}
-            title="Replay the story"
-            className="rounded-full border border-amber-300/50 bg-[#c0392b] px-3 py-1 text-xs font-black text-white shadow active:scale-95"
+            className="rounded-full border border-[#e8b954]/60 bg-[#0f192b]/85 px-3.5 py-1.5 text-xs font-extrabold text-[#fce4a6] shadow-md backdrop-blur-md transition hover:bg-[#1a2942] active:scale-95"
           >
-            📖 Story
+            {phase === 'sheet' ? 'Replay Story' : 'Skip to Setup'}
           </button>
         </div>
       </header>
 
       {visitNotice && (
-        <div className="pointer-events-none fixed left-1/2 top-16 z-30 -translate-x-1/2 rounded-2xl border border-amber-300/50 bg-[#121a2a]/90 px-4 py-2 text-xs font-bold text-amber-200 shadow-xl backdrop-blur-md">
+        <div className="pointer-events-none fixed left-1/2 top-20 z-30 -translate-x-1/2 rounded-2xl border border-[#cfa049]/60 bg-[#0f192b]/92 px-4 py-2 text-xs font-bold text-[#fce4a6] shadow-xl backdrop-blur-md">
           {visitNotice}
         </div>
       )}
 
-      {/* Story Mode with animated characters and cloud speech bubbles,
-          then the first-run guide, then the Create/Join Kingdom sheet.
-          Each step fades in on its own so the handoff feels smooth. */}
+      {/* Story Mode intro, first-run guide, then compact 2-step Kingdom Setup card */}
       {phase === 'story' && (
         <StoryOverlay viewMode={view.mode} onEnterGame={enterFromStory} />
       )}
@@ -230,74 +251,180 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
         <div
           className={`fixed z-20 ${
             view.mode === 'portrait'
-              ? 'inset-x-3 bottom-3 max-h-[68dvh] overflow-y-auto'
-              : 'bottom-5 right-5 w-[350px] max-h-[82dvh] overflow-y-auto'
+              ? 'inset-x-3 bottom-3'
+              : 'bottom-6 right-6 w-[372px]'
           }`}
         >
-          <div className="animate-fade-in-up rounded-3xl border-2 border-amber-300/45 bg-[#101827]/88 p-4 text-white shadow-2xl backdrop-blur-md">
-            <div className="flex gap-2">
-              <button onClick={() => setMode('create')}
-                className={`flex-1 rounded-2xl py-2 text-sm font-black ${mode === 'create' ? 'bg-amber-400 text-[#3a2b00]' : 'bg-white/10 text-white'}`}>
+          <div className="animate-story-enter rounded-[26px] border-2 border-[#cfa049]/75 bg-[#0e1728]/92 p-4 text-white shadow-[0_22px_54px_rgba(3,9,22,0.68)] backdrop-blur-md">
+            {/* Primary room mode toggle */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-black/35 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('click');
+                  setMode('create');
+                  setSetupStep('room');
+                }}
+                className={`rounded-xl py-2 text-xs font-black tracking-wide transition ${
+                  mode === 'create'
+                    ? 'bg-gradient-to-b from-[#f6ca56] to-[#d99d1c] text-[#332100] shadow'
+                    : 'text-sky-100/75 hover:text-white'
+                }`}
+              >
                 Create a room
               </button>
-              <button onClick={() => setMode('join')}
-                className={`flex-1 rounded-2xl py-2 text-sm font-black ${mode === 'join' ? 'bg-amber-400 text-[#3a2b00]' : 'bg-white/10 text-white'}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx('click');
+                  setMode('join');
+                  setSetupStep('room');
+                }}
+                className={`rounded-xl py-2 text-xs font-black tracking-wide transition ${
+                  mode === 'join'
+                    ? 'bg-gradient-to-b from-[#f6ca56] to-[#d99d1c] text-[#332100] shadow'
+                    : 'text-sky-100/75 hover:text-white'
+                }`}
+              >
                 Join with code
               </button>
             </div>
 
-            <label className="mt-3 block text-xs font-bold text-amber-200">Your ruler name</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={16}
-              placeholder="e.g. Toluwani"
-              className="mt-1 w-full rounded-xl bg-white/95 px-3 py-2.5 text-sm font-bold text-black" />
+            {/* Clean 2-step flow switcher so everything fits without scroll clipping */}
+            <div className="mt-3 flex items-center justify-between border-b border-white/10 pb-2 text-xs font-extrabold">
+              <button
+                type="button"
+                onClick={() => setSetupStep('room')}
+                className={`pb-0.5 transition ${
+                  setupStep === 'room' ? 'border-b-2 border-[#f6ca56] text-[#fce4a6]' : 'text-sky-100/55 hover:text-sky-100'
+                }`}
+              >
+                1. Ruler & Room
+              </button>
+              <button
+                type="button"
+                onClick={() => setSetupStep('style')}
+                className={`pb-0.5 transition ${
+                  setupStep === 'style' ? 'border-b-2 border-[#f6ca56] text-[#fce4a6]' : 'text-sky-100/55 hover:text-sky-100'
+                }`}
+              >
+                2. Crest & Hero
+              </button>
+            </div>
 
-            {mode === 'join' && (
-              <>
-                <label className="mt-2.5 block text-xs font-bold text-amber-200">Room code</label>
-                <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} maxLength={4}
-                  placeholder="4 letters, e.g. SNOW"
-                  className="mt-1 w-full rounded-xl bg-white/95 px-3 py-2 text-center text-xl font-black tracking-[0.35em] text-black" />
-              </>
+            {setupStep === 'room' ? (
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label className="block text-xs font-extrabold text-[#fce4a6]">Your ruler name</label>
+                  <input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') submitKingdom();
+                    }}
+                    maxLength={16}
+                    placeholder="e.g. Toluwani"
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-white/95 px-3.5 py-2.5 text-sm font-extrabold text-[#122033] placeholder:text-slate-400"
+                  />
+                </div>
+
+                {mode === 'join' && (
+                  <div>
+                    <label className="block text-xs font-extrabold text-[#fce4a6]">Room code</label>
+                    <input
+                      value={code}
+                      onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') submitKingdom();
+                      }}
+                      maxLength={4}
+                      placeholder="4 letters, e.g. SNOW"
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-white/95 px-3 py-2 text-center text-xl font-black tracking-[0.35em] text-[#122033] tabular-nums placeholder:tracking-normal placeholder:text-sm placeholder:font-bold placeholder:text-slate-400"
+                    />
+                  </div>
+                )}
+
+                {/* Compact live preview of selected crest + character */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx('click');
+                    setSetupStep('style');
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-2xl border border-white/12 bg-white/[0.06] px-3 py-2.5 text-left transition hover:bg-white/[0.11] active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 text-lg shadow"
+                      style={{ background: color }}
+                    >
+                      {emblem}
+                    </span>
+                    <div className="leading-tight">
+                      <div className="text-xs font-extrabold text-white">
+                        {characterDef(character).face} {characterDef(character).name}
+                      </div>
+                      <div className="text-[11px] font-semibold text-sky-100/70">
+                        Updates your 3D plaza statue and hero
+                      </div>
+                    </div>
+                  </div>
+                  <span className="rounded-lg bg-[#f6ca56]/15 px-2.5 py-1 text-[11px] font-extrabold text-[#fce4a6]">
+                    Customize
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <div className="mt-3 max-h-[44dvh] space-y-3 overflow-y-auto pr-1 nice-scroll">
+                <div>
+                  <label className="block text-xs font-extrabold text-[#fce4a6]">Kingdom colour</label>
+                  <div className="mt-1.5"><ColorPicker value={color} onChange={setColor} /></div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-[#fce4a6]">Kingdom emblem statue</label>
+                  <div className="mt-1.5"><EmblemPicker value={emblem} onChange={setEmblem} /></div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-[#fce4a6]">Pick your hero</label>
+                  <div className="mt-1.5"><CharacterPicker value={character} onChange={setCharacter} /></div>
+                  <p className="mt-1.5 text-xs font-semibold text-sky-100/75">
+                    {characterDef(character).blurb}.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx('click');
+                    setSetupStep('room');
+                  }}
+                  className="w-full rounded-xl border border-white/15 bg-white/10 py-2 text-xs font-extrabold text-white transition hover:bg-white/15 active:scale-95"
+                >
+                  Back to Ruler & Room
+                </button>
+              </div>
             )}
 
-            <label className="mt-2.5 block text-xs font-bold text-amber-200">Kingdom colour</label>
-            <div className="mt-1"><ColorPicker value={color} onChange={setColor} /></div>
-
-            <label className="mt-2.5 block text-xs font-bold text-amber-200">Kingdom emblem</label>
-            <div className="mt-1"><EmblemPicker value={emblem} onChange={setEmblem} /></div>
-
-            <label className="mt-2.5 block text-xs font-bold text-amber-200">Pick your character</label>
-            <div className="mt-1"><CharacterPicker value={character} onChange={setCharacter} /></div>
-            <p className="mt-1 text-xs font-bold text-white/75">{characterDef(character).blurb}. Your character stands in your village.</p>
-
-            <button disabled={!connected || !nameOk || (mode === 'join' && code.length !== 4)}
-              onClick={() => { playSfx('click'); send(mode === 'create'
-                ? { type: 'create-room', name, color, emblem, character }
-                : { type: 'join-room', code, name, color, emblem, character }); }}
-              className="mt-4 w-full rounded-2xl bg-[#c0392b] py-3 text-base font-black text-white shadow-lg disabled:opacity-50 active:scale-95">
+            <button
+              type="button"
+              disabled={!canSubmit}
+              onClick={submitKingdom}
+              className="mt-4 w-full rounded-2xl bg-gradient-to-b from-[#d13b30] to-[#a9221a] py-3 text-sm font-black tracking-wide text-white shadow-[0_8px_22px_rgba(169,34,26,0.45)] transition hover:brightness-105 disabled:opacity-45 active:scale-[0.98]"
+            >
               {mode === 'create' ? '🎅 Create my kingdom' : '🎄 Join the kingdom'}
             </button>
-
             <button
+              type="button"
               onClick={() => {
                 playSfx('click');
                 setPhase('guide');
               }}
-              className="mt-2 w-full text-center text-xs font-extrabold text-amber-200 underline-offset-2 hover:underline"
+              className="mt-2.5 w-full text-center text-xs font-extrabold text-[#fce4a6]/85 underline-offset-4 transition hover:text-[#fce4a6] hover:underline"
             >
-              New here? How to play
+              New here? Quick how-to guide
             </button>
-
-            <div className="mt-4 rounded-2xl bg-black/30 p-3 text-sm text-white/90">
-              <h2 className="font-black text-amber-300">How it works</h2>
-              <ul className="mt-1 list-disc space-y-1 pl-5">
-                <li>2 to 8 players join from their phones. One family, one room.</li>
-                <li>Play 5 quick rounds: trivia, word games, memory, ball pool, Ludo, Whot, Scrabble and Ayo.</li>
-                <li>Santa delivers your winnings in a gift bag. Sometimes a power hides inside.</li>
-                <li>Spend coins and bricks on buildings, duel rivals, form alliances.</li>
-                <li>The biggest kingdom at the end is crowned Holiday Monarch.</li>
-              </ul>
-            </div>
           </div>
         </div>
       )}
@@ -324,18 +451,51 @@ export function LobbyScreen({ room, you, send }: { room: RoomPublic; you: Player
           <div key={p.id} className="flex items-center gap-3 rounded-3xl border-2 border-[#d4a017]/50 bg-black/30 px-4 py-3 text-white shadow-[0_4px_0_rgba(0,0,0,0.35)] backdrop-blur-sm">
             <span className="flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-white/40 text-2xl shadow" style={{ background: p.color }}>{p.emblem}</span>
             <div className="min-w-0 flex-1">
-              <div className="truncate font-black">{p.name} {p.id === you.id && '(you)'}</div>
+              <div className="truncate font-black">
+                {p.name} {p.id === you.id && '(you)'}
+                {p.isBot && <span className="ml-1.5 rounded-full bg-sky-400/20 px-1.5 py-0.5 text-[10px] font-black text-sky-200">AI</span>}
+              </div>
               <div className="text-xs font-bold text-white/75">
-                {characterDef(p.character).face} {characterDef(p.character).name} · {p.isHost ? '👑 Host' : 'Player'}
+                {characterDef(p.character).face} {characterDef(p.character).name} · {p.isHost ? '👑 Host' : p.isBot ? 'Computer Kingdom' : 'Player'}
               </div>
             </div>
             <span className={`rounded-full px-2.5 py-1 text-xs font-black ${p.connected ? 'bg-emerald-500/25 text-emerald-300' : 'bg-white/10 text-white/70'}`}>
               {p.connected ? '✓ Ready' : 'Away'}
             </span>
-            <span className="text-sm font-bold text-amber-300">{p.powers.length > 0 ? '🎁 Santa gift ready' : ''}</span>
+            {you.isHost && p.isBot ? (
+              <button
+                type="button"
+                onClick={() => { playSfx('click'); send({ type: 'remove-bot', botId: p.id }); }}
+                title="Remove AI kingdom"
+                className="rounded-xl bg-white/10 px-2 py-1 text-xs font-black text-white/80 hover:bg-red-500/40"
+              >
+                ✕
+              </button>
+            ) : (
+              <span className="text-sm font-bold text-amber-300">{p.powers.length > 0 ? '🎁 Santa gift ready' : ''}</span>
+            )}
           </div>
         ))}
       </div>
+
+      {you.isHost && room.players.length < 8 && (
+        <div className="mt-3 flex gap-2">
+          <button
+            type="button"
+            onClick={() => { playSfx('click'); send({ type: 'add-bot', count: 1 }); }}
+            className="flex-1 rounded-2xl border-2 border-[#d4a017]/60 bg-black/35 py-2.5 text-xs font-black text-amber-200 shadow-[0_3px_0_rgba(0,0,0,0.35)] active:translate-y-0.5 active:shadow-none"
+          >
+            + Add AI Kingdom
+          </button>
+          <button
+            type="button"
+            onClick={() => { playSfx('click'); send({ type: 'add-bot', count: Math.min(3, 8 - room.players.length) }); }}
+            className="flex-1 rounded-2xl border-2 border-[#d4a017]/60 bg-black/35 py-2.5 text-xs font-black text-amber-200 shadow-[0_3px_0_rgba(0,0,0,0.35)] active:translate-y-0.5 active:shadow-none"
+          >
+            + Add 3 AI Kingdoms
+          </button>
+        </div>
+      )}
 
       {you.isHost ? (
         <button disabled={room.players.length < 2}

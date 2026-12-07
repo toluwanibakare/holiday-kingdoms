@@ -183,6 +183,7 @@ export interface PlayerPublic {
   emblem: string;
   character: CharacterId;
   isHost: boolean;
+  isBot?: boolean;
   connected: boolean;
   coins: number;
   bricks: number;
@@ -334,6 +335,8 @@ export interface WhotCard {
 export type ClientMsg =
   | { type: 'create-room'; name: string; color: string; emblem: string; character?: CharacterId }
   | { type: 'join-room'; code: string; name: string; color: string; emblem: string; character?: CharacterId }
+  | { type: 'add-bot'; count?: number }
+  | { type: 'remove-bot'; botId: string }
   | { type: 'leave-room' }
   | { type: 'start-game' }
   | { type: 'end-game' }
