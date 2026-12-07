@@ -10,7 +10,7 @@ import type {
   BuildingDef, CharacterId, ClientMsg, DuelState, GameKind, GiftBag, Phase, PlayerPublic,
   PowerKind, PublicTriviaQuestion, RoomPublic, RoundPrivate, ServerMsg, TriviaQuestion, WhotCard,
 } from '../src/shared/types';
-import { BUILDINGS, characterDef, GAME_KINDS } from '../src/shared/types';
+import { BUILDINGS, characterDef, duelBonusFor, GAME_KINDS } from '../src/shared/types';
 import { HOLIDAY_TRIVIA, NAIJA_TRIVIA } from '../src/shared/trivia';
 import {
   HOLIDAY_WORDS, NAIJA_WORDS, MEMORY_PAIRS, WHOT_SHAPE_ICONS, buildWhotDeck,
@@ -72,6 +72,9 @@ interface Player {
   socket: WebSocket | null;
   coins: number;
   bricks: number;
+  wood: number;
+  trees: number[];
+  plotLayout: Record<string, number>;
   buildings: Record<string, number>;
   powers: PowerKind[];
   duelWins: number;
@@ -82,6 +85,8 @@ interface Player {
   roundScore: number;
   roundDone: boolean;
   giftedThisRound: boolean;
+  warReady: boolean;
+  level: number;
   roundPrivate: RoundPrivate;
   gameState: Record<string, any>;
 }
@@ -132,12 +137,14 @@ function kingdomPoints(p: Player): number {
 function publicPlayer(p: Player): PlayerPublic {
   return {
     id: p.id, name: p.name, color: p.color, emblem: p.emblem, character: p.character, isHost: p.isHost,
-    connected: p.connected, coins: p.coins, bricks: p.bricks,
+    connected: p.connected, coins: p.coins, bricks: p.bricks, wood: p.wood,
+    trees: [...p.trees], plotLayout: { ...p.plotLayout },
     buildings: { ...p.buildings }, buildingPoints: buildingPoints(p),
     kingdomPoints: kingdomPoints(p), duelWins: p.duelWins, powers: [...p.powers],
     allyId: p.allyId, frozenUntilRound: p.frozenUntilRound,
     duelCooldownUntil: p.duelCooldownUntil, doubleCoinsArmed: p.doubleCoinsArmed,
     roundScore: p.roundScore, roundDone: p.roundDone, giftedThisRound: p.giftedThisRound,
+    warReady: p.warReady, level: p.level,
   };
 }
 function publicRoom(room: Room): RoomPublic {
@@ -229,14 +236,25 @@ function removePlayer(room: Room, p: Player) {
   }
 }
 
+const DEFAULT_TREES = [0, 1, 2, 3, 4, 5, 6, 7];
+const DEFAULT_PLOT_LAYOUT: Record<string, number> = {
+  cottage: 0,
+  bakery: 1,
+  market: 2,
+  tower: 3,
+  castle: 4,
+};
+
 function newPlayer(name: string, color: string, emblem: string, isHost: boolean, character?: string): Player {
   const p: Player = {
     id: uid(), name: name.trim().slice(0, 16) || 'Player', color, emblem,
     character: characterDef(character).id, isHost,
-    connected: true, socket: null, coins: 0, bricks: 0, buildings: {}, powers: [],
+    connected: true, socket: null, coins: 0, bricks: 0, wood: 0,
+    trees: [...DEFAULT_TREES], plotLayout: { ...DEFAULT_PLOT_LAYOUT },
+    buildings: { cottage: 1 }, powers: [],
     duelWins: 0, allyId: null, frozenUntilRound: 0, duelCooldownUntil: 0,
     doubleCoinsArmed: false, roundScore: 0, roundDone: false, giftedThisRound: false,
-    roundPrivate: null, gameState: {},
+    warReady: false, level: 1, roundPrivate: null, gameState: {},
   };
   return p;
 }
@@ -249,10 +267,12 @@ function startGame(room: Room) {
   room.round = 0;
   room.winnerId = null;
   for (const p of room.players.values()) {
-    p.coins = 0; p.bricks = 0; p.buildings = {}; p.powers = [];
+    p.coins = 0; p.bricks = 0; p.wood = 0;
+    p.trees = [...DEFAULT_TREES]; p.plotLayout = { ...DEFAULT_PLOT_LAYOUT };
+    p.buildings = { cottage: 1 }; p.powers = [];
     p.duelWins = 0; p.allyId = null; p.frozenUntilRound = 0; p.duelCooldownUntil = 0;
     p.doubleCoinsArmed = false; p.roundScore = 0; p.roundDone = false;
-    p.giftedThisRound = false; p.gameState = {};
+    p.giftedThisRound = false; p.gameState = {}; p.warReady = false;
     // Fresh first gift bag for the new game.
     const power = randomPower();
     p.powers.push(power);
@@ -529,14 +549,23 @@ function isFrozen(room: Room, p: Player): boolean {
 
 function startDuel(room: Room, challenger: Player, target: Player) {
   const questions = pickRandom(HOLIDAY_TRIVIA, 3).map(shuffleQuestion);
+  // The server decides the duel edge from the scouting stats, never the
+  // client: surprise when the defender never set their military for war,
+  // war footing when a war-ready defender's defense holds the attack.
+  const bonus = duelBonusFor(challenger, target);
   const duel: DuelState = {
     id: uid(), challengerId: challenger.id, targetId: target.id, status: 'active',
     questions, questionIndex: 0, questionEndsAt: now() + TRIVIA_SECONDS * 1000,
-    answers: {}, winnerId: null, stolen: 0,
+    answers: {}, winnerId: null, stolen: 0, bonus,
   };
   room.duel = duel;
   room.pendingDuel = null;
   log(room, `${challenger.name} challenged ${target.name} to a duel.`);
+  if (bonus?.reason === 'surprise') {
+    log(room, `Surprise attack! ${target.name} had not set their military for war, so ${challenger.name} starts one point up.`);
+  } else if (bonus?.reason === 'war-footing') {
+    log(room, `${target.name} is war ready and their defense holds, so they start one point up.`);
+  }
   broadcast(room);
   room.duelTimer = setTimeout(() => advanceDuel(room), TRIVIA_SECONDS * 1000);
 }
@@ -568,8 +597,13 @@ function resolveDuel(room: Room) {
   // or a duel in the middle of a phase would stall the game.
   if (room.duelTimer) { clearTimeout(room.duelTimer); room.duelTimer = null; }
   const s = duelScores(duel);
+  // The duel edge is one bonus point for the named player, decided by the
+  // server at duel start. Trivia still decides the fight: the bonus only
+  // tips one point, so a stronger trivia player can still win.
+  const cScore = s.challenger + (duel.bonus?.playerId === duel.challengerId ? 1 : 0);
+  const tScore = s.target + (duel.bonus?.playerId === duel.targetId ? 1 : 0);
   let winnerId: string;
-  if (s.challenger !== s.target) winnerId = s.challenger > s.target ? duel.challengerId : duel.targetId;
+  if (cScore !== tScore) winnerId = cScore > tScore ? duel.challengerId : duel.targetId;
   else winnerId = s.cMs <= s.tMs ? duel.challengerId : duel.targetId;
   const loserId = winnerId === duel.challengerId ? duel.targetId : duel.challengerId;
   const winner = room.players.get(winnerId);
@@ -577,7 +611,9 @@ function resolveDuel(room: Room) {
   let stolen = 0;
   if (winner && loser) {
     const hasTower = (loser.buildings.tower || 0) > 0;
-    const rate = hasTower ? 0.07 : 0.15;
+    const baseRate = hasTower ? 0.07 : 0.15;
+    const treeProtection = Math.min(0.3, loser.trees.length * 0.03);
+    const rate = baseRate * (1 - treeProtection);
     stolen = Math.floor(loser.coins * rate);
     const shieldIdx = loser.powers.indexOf('shield');
     if (shieldIdx >= 0 && stolen > 0) {
@@ -867,11 +903,36 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
       if (room.phase !== 'build') { err(player, 'You can only buy during the build phase.'); break; }
       const def = BUILDINGS.find((b) => b.id === msg.building);
       if (!def) break;
-      if (player.coins < def.coins || player.bricks < def.bricks) { err(player, 'Not enough coins or bricks for that building.'); break; }
+      if (player.coins < def.coins || player.bricks + player.wood < def.bricks) {
+        err(player, 'Not enough coins, bricks, or wood for that building.');
+        break;
+      }
       player.coins -= def.coins;
-      player.bricks -= def.bricks;
+      const bricksUsed = Math.min(player.bricks, def.bricks);
+      const woodUsed = def.bricks - bricksUsed;
+      player.bricks -= bricksUsed;
+      player.wood -= woodUsed;
       player.buildings[def.id] = (player.buildings[def.id] || 0) + 1;
       log(room, `${player.name} built a ${def.name}.`);
+      broadcast(room);
+      break;
+    }
+    case 'chop-tree': {
+      if (!room || !player) break;
+      const idx = player.trees.indexOf(msg.treeIndex);
+      if (idx === -1) break;
+      player.trees.splice(idx, 1);
+      player.wood += 15;
+      log(room, `${player.name} chopped a pine tree for 15 wood.`);
+      broadcast(room);
+      break;
+    }
+    case 'swap-plots': {
+      if (!room || !player) break;
+      if (!(msg.a in player.plotLayout) || !(msg.b in player.plotLayout)) break;
+      const tmp = player.plotLayout[msg.a];
+      player.plotLayout[msg.a] = player.plotLayout[msg.b];
+      player.plotLayout[msg.b] = tmp;
       broadcast(room);
       break;
     }
@@ -935,6 +996,15 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
         if (room.duelTimer) clearTimeout(room.duelTimer);
         advanceDuel(room);
       }
+      break;
+    }
+    case 'set-war-ready': {
+      if (!room || !player) break;
+      player.warReady = msg.ready;
+      log(room, msg.ready
+        ? `${player.name} set their military for war. Their kingdom now fights at full strength.`
+        : `${player.name} stood their military down. Their kingdom is at peace.`);
+      broadcast(room);
       break;
     }
     case 'ally-invite': {

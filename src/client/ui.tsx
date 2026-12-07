@@ -2,7 +2,7 @@
 // rivals panel (duels, allies, gifts, freeze) and the duel overlay.
 import { useEffect, useRef, useState } from 'react';
 import type { ClientMsg, GiftBag, PlayerPublic, PowerKind, RoomPublic } from '../shared/types';
-import { BUILDINGS, POWER_DESCS, POWER_ICONS, POWER_NAMES } from '../shared/types';
+import { attackStrength, BUILDINGS, defenseStrength, duelBonusFor, effectiveDefense, POWER_DESCS, POWER_ICONS, POWER_NAMES } from '../shared/types';
 import { playSfx, useAudio } from './audio';
 import { CoinCounter, CoinFlyBurst, SparkleBurst } from './effects';
 import { useNow } from './ws';
@@ -289,10 +289,97 @@ export function Leaderboard({ players, youId }: { players: PlayerPublic[]; youId
   );
 }
 
+// ---- Kingdom scouting: stats and readiness before an attack ----
+// The attacker sees the same numbers the server will use: attack, defense,
+// coins, bricks, buildings, and the military stance. The forecast line says
+// plainly what edge, if any, the duel will start with.
+function ScoutPanel({ you, rival, canChallenge, onChallenge }: {
+  you: PlayerPublic;
+  rival: PlayerPublic;
+  canChallenge: boolean;
+  onChallenge: () => void;
+}) {
+  const attack = attackStrength(rival.buildings);
+  const fullDefense = defenseStrength(rival.buildings);
+  const defense = effectiveDefense(rival.buildings, rival.warReady);
+  const myAttack = attackStrength(you.buildings);
+  const bonus = duelBonusFor(you, rival);
+  const buildingsOwned = BUILDINGS.filter((b) => (rival.buildings[b.id] || 0) > 0);
+  return (
+    <div className="mt-2 rounded-2xl border border-amber-300/50 bg-black/35 p-3 text-white">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-black">🔍 Scouting {rival.name}</span>
+        <span className="flex items-center gap-1">
+          <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-black text-white">⭐ Lv {rival.level}</span>
+          {rival.warReady ? (
+            <span className="rounded-full bg-emerald-500/25 px-2 py-0.5 text-[11px] font-black text-emerald-300">🛡️ War Ready</span>
+          ) : (
+            <span className="rounded-full bg-amber-500/25 px-2 py-0.5 text-[11px] font-black text-amber-300">😴 At Peace, guard down</span>
+          )}
+        </span>
+      </div>
+      <p className="mt-1 text-xs leading-snug text-white/85">
+        {rival.warReady
+          ? 'Their military is set for war. They fight at full strength and are much harder to beat.'
+          : 'They have not set their military for war. Their defense is halved, so a surprise attack can win even against a stronger kingdom.'}
+      </p>
+      <div className="mt-2 grid grid-cols-3 gap-1.5 text-center text-xs">
+        <div className="rounded-xl bg-black/30 px-1 py-1.5">
+          <div className="text-[10px] font-bold uppercase text-amber-300/80">Attack</div>
+          <div className="text-base font-black">⚔️ {attack}</div>
+        </div>
+        <div className="rounded-xl bg-black/30 px-1 py-1.5">
+          <div className="text-[10px] font-bold uppercase text-emerald-300/80">Defense</div>
+          <div className="text-base font-black">🛡️ {defense}{!rival.warReady && <span className="text-[11px] text-white/60"> (full {fullDefense})</span>}</div>
+        </div>
+        <div className="rounded-xl bg-black/30 px-1 py-1.5">
+          <div className="text-[10px] font-bold uppercase text-white/70">Points</div>
+          <div className="text-base font-black">👑 {rival.kingdomPoints}</div>
+        </div>
+        <div className="rounded-xl bg-black/30 px-1 py-1.5">
+          <div className="text-[10px] font-bold uppercase text-white/70">Coins</div>
+          <div className="font-black">🪙 {rival.coins}</div>
+        </div>
+        <div className="rounded-xl bg-black/30 px-1 py-1.5">
+          <div className="text-[10px] font-bold uppercase text-white/70">Bricks</div>
+          <div className="font-black">🧱 {rival.bricks}</div>
+        </div>
+        <div className="rounded-xl bg-black/30 px-1 py-1.5">
+          <div className="text-[10px] font-bold uppercase text-white/70">Duel wins</div>
+          <div className="font-black">🏆 {rival.duelWins}</div>
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1">
+        {buildingsOwned.length === 0 && <span className="text-xs text-white/70">No buildings yet.</span>}
+        {buildingsOwned.map((b) => (
+          <span key={b.id} className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-bold">
+            {b.icon} {b.name} x{rival.buildings[b.id]}
+          </span>
+        ))}
+      </div>
+      <div className="mt-2 rounded-xl bg-amber-400/15 px-2.5 py-2 text-xs font-bold text-amber-200">
+        {bonus?.reason === 'surprise'
+          ? `If you attack now: surprise attack. Their guard is down, so you start one point up. Your attack ${myAttack} meets their halved defense ${defense}.`
+          : bonus?.reason === 'war-footing'
+            ? `If you attack now: they are war ready and their defense ${defense} holds your attack ${myAttack}, so they start one point up.`
+            : `If you attack now: even fight. Your attack ${myAttack} beats their defense ${defense}, so no one starts ahead.`}
+      </div>
+      <p className="mt-1.5 text-[10px] leading-snug text-white/55">
+        Attack is 5, plus 3 per tower, 4 per castle, 1 per market. Defense is 5, plus 2 per cottage, 2 per bakery, 1 per market, 3 per tower, 5 per castle, halved when at peace.
+      </p>
+      <button onClick={onChallenge} disabled={!canChallenge}
+        className="mt-2 w-full rounded-2xl bg-[#c0392b] py-2 text-sm font-black text-white active:scale-95 disabled:opacity-40">
+        ⚔️ Attack {rival.name} now
+      </button>
+    </div>
+  );
+}
+
 // ---- Rivals panel: duel, ally, gift, freeze ----
 export function RivalsPanel({ room, you, send }: { room: RoomPublic; you: PlayerPublic; send: (m: ClientMsg) => void }) {
   const [giftFor, setGiftFor] = useState<string | null>(null);
   const [freezePick, setFreezePick] = useState(false);
+  const [scoutFor, setScoutFor] = useState<string | null>(null);
   const rivals = room.players.filter((p) => p.id !== you.id);
   const ally = room.players.find((p) => p.id === you.allyId);
   const canDuel = room.phase !== 'lobby' && room.phase !== 'ended' && !(room.round <= 1 && room.phase === 'earn');
@@ -301,6 +388,19 @@ export function RivalsPanel({ room, you, send }: { room: RoomPublic; you: Player
   return (
     <div className="rounded-3xl border-2 border-white/20 bg-white/10 p-3 text-white backdrop-blur-sm">
       <h3 className="text-sm font-black uppercase tracking-wide text-amber-300">Rivals and allies</h3>
+      {/* Your own military stance. War ready fights at full strength; at
+          peace your defense is halved if someone surprises you. */}
+      <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl bg-black/25 px-3 py-2 text-sm">
+        <span className="font-bold">
+          Your military: {you.warReady ? '🛡️ War Ready' : '😴 At Peace'}
+          <span className="ml-2 text-xs text-white/70">Attack {attackStrength(you.buildings)} · Defense {effectiveDefense(you.buildings, you.warReady)}</span>
+        </span>
+        <button
+          onClick={() => send({ type: 'set-war-ready', ready: !you.warReady })}
+          className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-black active:scale-95 ${you.warReady ? 'bg-white/15 text-white' : 'bg-emerald-600 text-white'}`}>
+          {you.warReady ? 'Stand down' : 'Set for war'}
+        </button>
+      </div>
       {ally && (
         <div className="mt-2 flex items-center justify-between rounded-2xl bg-pink-500/25 px-3 py-2 text-sm">
           <span>🤝 Allied with <b>{ally.name}</b></span>
@@ -327,6 +427,10 @@ export function RivalsPanel({ room, you, send }: { room: RoomPublic; you: Player
                   className="rounded-full bg-[#c0392b] px-2.5 py-1 text-xs font-bold disabled:opacity-40 active:scale-95">
                   ⚔️ Duel
                 </button>
+                <button onClick={() => setScoutFor(scoutFor === r.id ? null : r.id)}
+                  className="rounded-full bg-amber-500 px-2.5 py-1 text-xs font-bold text-[#3a2b00] active:scale-95">
+                  🔍 Scout
+                </button>
                 {!you.allyId && !isAlly && (
                   <button disabled={!r.connected}
                     onClick={() => send({ type: 'ally-invite', targetId: r.id })}
@@ -348,6 +452,11 @@ export function RivalsPanel({ room, you, send }: { room: RoomPublic; you: Player
                   </button>
                 )}
               </div>
+              {scoutFor === r.id && (
+                <ScoutPanel you={you} rival={r}
+                  canChallenge={canDuel && !isAlly && !frozen && !cooldown && r.connected && !room.duel}
+                  onChallenge={() => { setScoutFor(null); send({ type: 'duel-challenge', targetId: r.id }); }} />
+              )}
               {giftFor === r.id && isAlly && (
                 <div className="mt-2 flex items-center gap-2 text-xs">
                   <span>Gift up to {maxGift} coins:</span>
@@ -442,6 +551,13 @@ export function DuelOverlay({ room, you, send }: { room: RoomPublic; you: Player
           <p className="mt-1 text-sm text-[#5b6b62]">
             {won ? `You stole ${duel.stolen} coins.` : `${duel.stolen} coins were stolen from you.`}
           </p>
+          {duel.bonus && (
+            <p className="mt-1 text-xs font-bold text-[#5b6b62]">
+              {duel.bonus.reason === 'surprise'
+                ? 'Surprise attack gave the challenger one bonus point.'
+                : 'War footing gave the defender one bonus point.'}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -466,6 +582,13 @@ function DuelPlay({ duel, youId, send }: { duel: NonNullable<RoomPublic['duel']>
         <div className="mt-2 h-2 overflow-hidden rounded-full bg-black/10">
           <div className="h-full bg-[#c0392b] transition-all duration-200" style={{ width: `${(left / 10) * 100}%` }} />
         </div>
+        {duel.bonus && (
+          <p className="mt-2 rounded-xl bg-amber-400/25 px-3 py-2 text-center text-xs font-bold text-[#0b3d2e]">
+            {duel.bonus.reason === 'surprise'
+              ? `⚡ Surprise attack! Their guard was down, so ${duel.bonus.playerId === youId ? 'you start' : 'your rival starts'} one point up.`
+              : `🛡️ War footing! Their defense held, so ${duel.bonus.playerId === youId ? 'you start' : 'your rival starts'} one point up.`}
+          </p>
+        )}
         <p className="mt-4 text-lg font-bold text-[#0b3d2e]">{q.q}</p>
         <div className="mt-4 space-y-2">
           {q.options.map((opt, i) => (

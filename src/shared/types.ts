@@ -133,6 +133,9 @@ export interface PlayerPublic {
   connected: boolean;
   coins: number;
   bricks: number;
+  wood: number;
+  trees: number[];
+  plotLayout: Record<string, number>;
   buildings: Record<string, number>;
   buildingPoints: number;
   kingdomPoints: number;
@@ -145,6 +148,63 @@ export interface PlayerPublic {
   roundScore: number;
   roundDone: boolean;
   giftedThisRound: boolean;
+  // Military stance: true when the player set their military for war.
+  // A kingdom at peace fights with its defense halved.
+  warReady: boolean;
+  // Kingdom level, placeholder for the levels system: every kingdom starts
+  // at 1 and the levels agent wires real progression in. Attack and defense
+  // are still computed from buildings only until then.
+  level: number;
+}
+
+// ---- Kingdom scouting: attack, defense and the duel edge ----
+// The formulas are shared by the server and the client, and the scouting
+// panel shows them, so the attacker always sees the same numbers the server
+// will use. Nothing is hidden.
+export function attackStrength(buildings: Record<string, number>): number {
+  return 5 + 3 * (buildings.tower || 0) + 4 * (buildings.castle || 0) + (buildings.market || 0);
+}
+
+export function defenseStrength(buildings: Record<string, number>): number {
+  return (
+    5 +
+    2 * (buildings.cottage || 0) +
+    2 * (buildings.bakery || 0) +
+    (buildings.market || 0) +
+    3 * (buildings.tower || 0) +
+    5 * (buildings.castle || 0)
+  );
+}
+
+// Defense at full strength on a war footing, halved when the kingdom is at
+// peace and its guard is down.
+export function effectiveDefense(buildings: Record<string, number>, warReady: boolean): number {
+  const full = defenseStrength(buildings);
+  return warReady ? full : Math.floor(full / 2);
+}
+
+export type DuelBonusReason = 'surprise' | 'war-footing';
+
+export interface DuelBonus {
+  playerId: string;
+  reason: DuelBonusReason;
+}
+
+// The duel edge, decided by the server at duel start from the two kingdoms'
+// visible stats. A defender who never set their military for war is caught
+// unaware, so the attacker starts one point up and can win even against a
+// stronger kingdom. A war-ready defender whose defense holds the attacker's
+// attack starts one point up instead. Strength alone never decides the
+// fight: the trivia answers still decide it, the bonus only tips one point.
+export function duelBonusFor(
+  challenger: { id: string; buildings: Record<string, number> },
+  target: { id: string; buildings: Record<string, number>; warReady: boolean },
+): DuelBonus | null {
+  if (!target.warReady) return { playerId: challenger.id, reason: 'surprise' };
+  if (defenseStrength(target.buildings) >= attackStrength(challenger.buildings)) {
+    return { playerId: target.id, reason: 'war-footing' };
+  }
+  return null;
 }
 
 export interface GiftBag {
@@ -181,6 +241,9 @@ export interface DuelState {
   answers: Record<string, { correct: boolean; ms: number }[]>;
   winnerId: string | null;
   stolen: number;
+  // Server-decided duel edge from the scouting stats. One bonus point in
+  // the trivia score for the named player, or null for an even fight.
+  bonus: DuelBonus | null;
 }
 
 // Duel state as clients see it: same as DuelState but the questions carry no
@@ -197,6 +260,7 @@ export interface PublicDuelState {
   answers: Record<string, { correct: boolean; ms: number }[]>;
   winnerId: string | null;
   stolen: number;
+  bonus: DuelBonus | null;
 }
 
 export interface RoomPublic {
@@ -251,10 +315,13 @@ export type ClientMsg =
   | { type: 'scrabble-word'; word: string }
   | { type: 'ayo-move'; pit: number }
   | { type: 'buy'; building: string }
+  | { type: 'chop-tree'; treeIndex: number }
+  | { type: 'swap-plots'; a: string; b: string }
   | { type: 'duel-challenge'; targetId: string }
   | { type: 'duel-accept'; duelId: string }
   | { type: 'duel-decline'; duelId: string }
   | { type: 'duel-answer'; q: number; answer: number }
+  | { type: 'set-war-ready'; ready: boolean }
   | { type: 'ally-invite'; targetId: string }
   | { type: 'ally-accept'; inviteId: string }
   | { type: 'ally-decline'; inviteId: string }

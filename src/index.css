@@ -30,6 +30,13 @@ body {
 }
 .animate-fade-in-up { animation: fade-in-up 0.35s ease-out both; }
 
+/* Slow cinematic entrance into the 3D village on the home screen. */
+@keyframes village-in {
+  from { transform: scale(1.05); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.animate-village-in { animation: village-in 0.9s ease-out both; }
+
 @keyframes twinkle {
   0%, 100% { opacity: 0.25; }
   50% { opacity: 1; }
