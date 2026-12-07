@@ -102,11 +102,33 @@ export const KINGDOM_COLORS = [
 
 export const KINGDOM_EMBLEMS = ['🎄', '🎅', '⛄', '🦌', '⭐', '🔔', '🎁', '🕯️'];
 
+export type CharacterId = 'santa' | 'pip' | 'villager' | 'guard' | 'monarch';
+
+export interface CharacterDef {
+  id: CharacterId;
+  name: string;
+  face: string;
+  blurb: string;
+}
+
+export const CHARACTERS: CharacterDef[] = [
+  { id: 'santa', name: 'Santa', face: '🎅', blurb: 'Elder Claus, keeper of the gifts' },
+  { id: 'pip', name: 'Pip the Builder', face: '🔨', blurb: 'Builds faster than the snow falls' },
+  { id: 'villager', name: 'Villager', face: '🧑', blurb: 'A friendly face in every kingdom' },
+  { id: 'guard', name: 'Guard', face: '🛡️', blurb: 'Stands watch over the kingdom' },
+  { id: 'monarch', name: 'Holiday Monarch', face: '👑', blurb: 'Born to wear the crown' },
+];
+
+export function characterDef(id: string | undefined): CharacterDef {
+  return CHARACTERS.find((c) => c.id === id) ?? CHARACTERS[2];
+}
+
 export interface PlayerPublic {
   id: string;
   name: string;
   color: string;
   emblem: string;
+  character: CharacterId;
   isHost: boolean;
   connected: boolean;
   coins: number;
@@ -213,8 +235,8 @@ export interface WhotCard {
 
 // ---- Client to server ----
 export type ClientMsg =
-  | { type: 'create-room'; name: string; color: string; emblem: string }
-  | { type: 'join-room'; code: string; name: string; color: string; emblem: string }
+  | { type: 'create-room'; name: string; color: string; emblem: string; character?: CharacterId }
+  | { type: 'join-room'; code: string; name: string; color: string; emblem: string; character?: CharacterId }
   | { type: 'leave-room' }
   | { type: 'start-game' }
   | { type: 'end-game' }

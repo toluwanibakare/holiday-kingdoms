@@ -5,6 +5,7 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import type { CharacterId } from '../../shared/types';
 import { CHARACTER_GLB, GltfOrFallback } from './GltfModels';
 
 interface VillagerRoute {
@@ -263,6 +264,50 @@ export function Villagers() {
       ))}
       <SantaAndSleigh />
       <StaticCharacters />
+    </group>
+  );
+}
+
+// The player's chosen character, standing in their own village near the plaza.
+// Uses the matching Blender GLB when it is present, with the procedural figure
+// as fallback, so the avatar never breaks when a GLB is missing.
+const AVATAR_COLORS: Record<CharacterId, { coat: string; hat: string }> = {
+  santa: { coat: '#c0392b', hat: '#f5faff' },
+  pip: { coat: '#b8a88a', hat: '#5d4037' },
+  villager: { coat: '#2e6fb0', hat: '#d4a017' },
+  guard: { coat: '#4a5568', hat: '#cbd5e1' },
+  monarch: { coat: '#1e2a5e', hat: '#d4a017' },
+};
+
+export function PlayerAvatar({ character }: { character: CharacterId }) {
+  const ref = useRef<THREE.Group>(null);
+  const colors = AVATAR_COLORS[character] ?? AVATAR_COLORS.villager;
+  const glb = CHARACTER_GLB[character] ?? CHARACTER_GLB.villager;
+  useFrame(({ clock }) => {
+    if (!ref.current) return;
+    const t = clock.getElapsedTime();
+    ref.current.position.y = 0.04 + Math.abs(Math.sin(t * 1.8)) * 0.03;
+    ref.current.rotation.y = Math.sin(t * 0.5) * 0.25;
+  });
+  return (
+    <group position={[2.6, 0.04, 3.6]} rotation={[0, -0.6, 0]}>
+      <group ref={ref}>
+        <GltfOrFallback
+          url={glb.url}
+          scale={glb.scale}
+          fallback={
+            <ProceduralFigure
+              route={{
+                points: [[0, 0]],
+                speed: 0,
+                offset: 0,
+                coatColor: colors.coat,
+                hatColor: colors.hat,
+              }}
+            />
+          }
+        />
+      </group>
     </group>
   );
 }
