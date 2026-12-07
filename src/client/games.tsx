@@ -312,6 +312,14 @@ function BallPoolGame({ send, endsAt }: GameProps) {
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  // Report the pocketed count live as balls drop. The server keeps the
+  // best count it has seen and scores it when the round timer fires, so
+  // the score must already be on the server before the clock runs out:
+  // a single report sent at time-up arrives after the round is scored.
+  useEffect(() => {
+    if (pocketed > 0) send({ type: 'ball-pool-result', balls: pocketed });
+  }, [pocketed, send]);
+
   // Submit when time runs out or all balls are pocketed.
   useEffect(() => {
     if (!sent && (t >= endsAt || pocketed >= 7)) {
