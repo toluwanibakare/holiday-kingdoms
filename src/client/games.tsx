@@ -42,16 +42,27 @@ export function EarnGame(props: GameProps) {
 
 function GameShell({ title, pays, endsAt, children }: { title: string; pays: 'coins' | 'bricks'; endsAt: number; children: React.ReactNode }) {
   return (
-    <div className="rounded-3xl border-2 border-white/20 bg-white/10 p-4 text-white backdrop-blur-sm">
+    <div className="rounded-3xl border-2 border-[#d4a017]/60 bg-white/10 p-4 text-white shadow-[0_6px_0_rgba(0,0,0,0.3)] backdrop-blur-sm">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xl font-black">{title}</h2>
+        <h2 className="text-xl font-black [text-shadow:0_2px_0_rgba(0,0,0,0.4)]">{title}</h2>
         <Countdown endsAt={endsAt} />
       </div>
-      <p className="mt-0.5 text-xs text-white/75">Pays {pays === 'coins' ? 'gold coins' : 'bricks'}. Your score goes straight to your kingdom.</p>
+      {/* Reward chips, like the match-3 board's chips on top. */}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <span className="rounded-full border-2 border-[#d4a017] bg-amber-400 px-3 py-1 text-xs font-black text-[#3a2b00] shadow-[0_2px_0_rgba(0,0,0,0.35)]">
+          {pays === 'coins' ? '🪙 Pays coins' : '🧱 Pays bricks'}
+        </span>
+        <span className="rounded-full border-2 border-white/30 bg-black/30 px-3 py-1 text-xs font-black text-white shadow-[0_2px_0_rgba(0,0,0,0.35)]">
+          🎁 Santa brings a gift bag
+        </span>
+      </div>
       <div className="mt-3">{children}</div>
     </div>
   );
 }
+
+// Big colourful tile colours for trivia answers, one per option.
+const OPTION_TILE = ['bg-amber-400', 'bg-sky-400', 'bg-emerald-400', 'bg-rose-400'];
 
 // ---- Trivia (holiday and Naija share one component) ----
 function TriviaGame({ priv, send, endsAt }: GameProps) {
@@ -76,8 +87,8 @@ function TriviaGame({ priv, send, endsAt }: GameProps) {
         {q.options.map((opt, i) => (
           <button key={i} disabled={answered !== null}
             onClick={() => { setAnswered(i); send({ type: 'trivia-answer', q: priv.questionIndex, answer: i }); }}
-            className={`w-full rounded-2xl border-2 px-4 py-3 text-left font-bold active:scale-95 ${
-              answered === i ? 'border-amber-300 bg-amber-400 text-[#3a2b00]' : 'border-white/25 bg-white/10 text-white'
+            className={`w-full rounded-2xl border-2 px-4 py-3.5 text-left text-base font-black shadow-[0_4px_0_rgba(0,0,0,0.35)] active:translate-y-0.5 active:shadow-none ${
+              answered === i ? 'border-amber-300 bg-amber-300 text-[#3a2b00] ring-2 ring-white/70' : `${OPTION_TILE[i % OPTION_TILE.length]} border-black/20 text-[#1a2b1a]`
             }`}>
             {opt}
           </button>
@@ -97,8 +108,15 @@ function WordScrambleGame({ priv, send, endsAt }: GameProps) {
       <p className="text-sm text-white/80">Unscramble the words. Holiday words and Naija words are mixed in.</p>
       <div className="mt-3 space-y-3">
         {priv.words.map((w, i) => (
-          <div key={i} className={`rounded-2xl p-3 ${w.solved ? 'bg-emerald-500/30' : 'bg-black/20'}`}>
-            <div className="text-center text-2xl font-black tracking-[0.2em]">{w.scrambled}</div>
+          <div key={i} className={`rounded-3xl border-2 p-3 shadow-[0_4px_0_rgba(0,0,0,0.3)] ${w.solved ? 'border-emerald-300 bg-emerald-500/30' : 'border-white/20 bg-black/20'}`}>
+            {/* Scrambled letters as big chunky tiles, like the match-3 board. */}
+            <div className="flex flex-wrap justify-center gap-1.5">
+              {w.scrambled.split('').map((ch, j) => (
+                <span key={j} className="flex h-11 w-9 items-center justify-center rounded-xl border-2 border-black/20 bg-[#fdf8ec] text-xl font-black text-[#0b3d2e] shadow-[0_3px_0_rgba(0,0,0,0.35)]">
+                  {ch}
+                </span>
+              ))}
+            </div>
             {w.solved ? (
               <p className="mt-1 text-center text-sm font-bold text-emerald-200">Solved! Nice one.</p>
             ) : (
@@ -154,8 +172,8 @@ function MemoryGame({ priv, send, endsAt }: GameProps) {
           const faceUp = flipped.includes(i) || matched.has(i);
           return (
             <button key={i} onClick={() => flip(i)} disabled={faceUp}
-              className={`flex aspect-square items-center justify-center rounded-2xl text-3xl font-black active:scale-95 ${
-                faceUp ? 'bg-[#fdf8ec] text-black' : 'bg-[#0b3d2e] text-white shadow-inner'
+              className={`flex aspect-square items-center justify-center rounded-3xl border-2 text-4xl font-black shadow-[0_4px_0_rgba(0,0,0,0.35)] active:scale-95 ${
+                faceUp ? 'border-amber-300 bg-[#fdf8ec] text-black' : 'border-white/25 bg-[#0b3d2e] text-white shadow-inner'
               }`}>
               {faceUp ? emoji : '❄️'}
             </button>
@@ -339,7 +357,7 @@ function BallPoolGame({ send, endsAt }: GameProps) {
       <p className="text-sm text-white/80">Drag on the table to aim, release to shoot. Pocket the coloured balls. {pocketed} of 7 pocketed.</p>
       <canvas ref={canvasRef} width={POOL_W} height={POOL_H}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
-        className="mt-3 w-full touch-none rounded-2xl border-4 border-[#7a4a21] shadow-lg" />
+        className="mt-3 w-full touch-none rounded-3xl border-4 border-[#d4a017] shadow-[0_6px_0_rgba(0,0,0,0.35)]" />
       <button disabled={sent} onClick={() => { setSent(true); send({ type: 'ball-pool-result', balls: pocketed }); }}
         className="mt-3 w-full rounded-2xl bg-amber-400 py-2.5 font-black text-[#3a2b00] disabled:opacity-50 active:scale-95">
         {sent ? 'Score sent. Well played.' : 'Finish and send my score'}
@@ -358,14 +376,14 @@ function LudoGame({ priv, send, endsAt }: GameProps) {
       <p className="text-sm text-white/80">Roll the die and race your token home. Land on a star for a boost. First home wins the round.</p>
       <div className="mt-3 flex items-center justify-between">
         <div className="text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-3xl font-black text-black shadow">
+          <div className="flex h-16 w-16 items-center justify-center rounded-3xl border-2 border-black/20 bg-white text-4xl font-black text-black shadow-[0_4px_0_rgba(0,0,0,0.35)]">
             {priv.lastRoll ?? '🎲'}
           </div>
           <p className="mt-1 text-xs font-bold">Last roll</p>
         </div>
         <button disabled={priv.finished}
           onClick={() => send({ type: 'ludo-roll' })}
-          className="rounded-2xl bg-amber-400 px-6 py-3 text-lg font-black text-[#3a2b00] disabled:opacity-50 active:scale-95">
+          className="rounded-2xl border-2 border-[#8a6d1b] bg-amber-400 px-6 py-3.5 text-lg font-black text-[#3a2b00] shadow-[0_4px_0_rgba(0,0,0,0.4)] disabled:opacity-50 active:translate-y-0.5 active:shadow-none">
           🎲 Roll the die
         </button>
         <div className="text-center">
@@ -402,19 +420,19 @@ function WhotGame({ priv, send, endsAt }: GameProps) {
       <p className="text-sm text-white/80">Match the top card by number or shape. Shed your whole hand first to win. 1 Hold On, 2 Pick Two, 5 Pick Three, 8 Suspension, 14 General Market, 20 Whot.</p>
       <div className="mt-3 flex items-center justify-center gap-3">
         <div className="text-center">
-          <div className="flex h-20 w-14 items-center justify-center rounded-xl bg-white text-2xl font-black text-black shadow">
+          <div className="flex h-24 w-16 items-center justify-center rounded-2xl border-2 border-black/20 bg-white text-3xl font-black text-black shadow-[0_4px_0_rgba(0,0,0,0.35)]">
             <span>{WHOT_SHAPE_ICONS[priv.topCard.shape]} {priv.topCard.num}</span>
           </div>
           <p className="mt-1 text-xs font-bold">Top card</p>
         </div>
         <div className="text-center">
-          <div className="flex h-20 w-14 items-center justify-center rounded-xl bg-[#7a4a21] text-2xl font-black text-white shadow">
+          <div className="flex h-24 w-16 items-center justify-center rounded-2xl border-2 border-black/20 bg-[#7a4a21] text-3xl font-black text-white shadow-[0_4px_0_rgba(0,0,0,0.35)]">
             🂠
           </div>
           <p className="mt-1 text-xs font-bold">{priv.marketCount} in market</p>
         </div>
         <button disabled={!priv.canPlay} onClick={() => send({ type: 'whot-draw' })}
-          className="rounded-2xl bg-amber-400 px-4 py-2.5 font-black text-[#3a2b00] disabled:opacity-50 active:scale-95">
+          className="rounded-2xl border-2 border-[#8a6d1b] bg-amber-400 px-4 py-3 font-black text-[#3a2b00] shadow-[0_4px_0_rgba(0,0,0,0.4)] disabled:opacity-50 active:translate-y-0.5 active:shadow-none">
           Draw a card
         </button>
       </div>
@@ -436,9 +454,9 @@ function WhotGame({ priv, send, endsAt }: GameProps) {
         {priv.hand.map((c) => (
           <button key={c.id} disabled={!priv.canPlay}
             onClick={() => (c.num === 20 ? setCallFor(c.id) : play(c.id))}
-            className="flex h-20 w-14 flex-col items-center justify-center rounded-xl bg-white font-black text-black shadow active:scale-95 disabled:opacity-60">
-            <span className="text-2xl">{WHOT_SHAPE_ICONS[c.shape]}</span>
-            <span>{c.num}</span>
+            className="flex h-24 w-16 flex-col items-center justify-center rounded-2xl border-2 border-black/20 bg-white font-black text-black shadow-[0_4px_0_rgba(0,0,0,0.35)] active:translate-y-0.5 active:shadow-none disabled:opacity-60">
+            <span className="text-3xl">{WHOT_SHAPE_ICONS[c.shape]}</span>
+            <span className="text-lg">{c.num}</span>
           </button>
         ))}
         {priv.hand.length === 0 && <p className="w-full text-center font-bold text-amber-200">Hand empty. You shed them all!</p>}
@@ -457,7 +475,7 @@ function ScrabbleGame({ priv, send, endsAt }: GameProps) {
       <p className="text-sm text-white/80">Make as many valid words as you can from your 7 tiles. Points by word length.</p>
       <div className="mt-3 flex justify-center gap-1.5">
         {priv.tiles.map((t, i) => (
-          <span key={i} className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#fdf8ec] text-2xl font-black text-[#0b3d2e] shadow">
+          <span key={i} className="flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-black/20 bg-[#fdf8ec] text-2xl font-black text-[#0b3d2e] shadow-[0_4px_0_rgba(0,0,0,0.35)]">
             {t}
           </span>
         ))}
@@ -495,9 +513,9 @@ function AyoGame({ priv, send, endsAt }: GameProps) {
   const pitBtn = (i: number) => (
     <button key={i} disabled={priv.pits[i] === 0}
       onClick={() => send({ type: 'ayo-move', pit: i })}
-      className="flex aspect-square flex-col items-center justify-center rounded-2xl bg-[#7a4a21] font-black text-white shadow-inner disabled:opacity-50 active:scale-95">
-      <span className="text-lg leading-none">{priv.pits[i]}</span>
-      <span className="text-[10px] font-bold">{'●'.repeat(Math.min(priv.pits[i], 4))}</span>
+      className="flex aspect-square flex-col items-center justify-center rounded-3xl border-2 border-black/20 bg-[#7a4a21] font-black text-white shadow-[0_4px_0_rgba(0,0,0,0.35)] disabled:opacity-50 active:translate-y-0.5 active:shadow-none">
+      <span className="text-xl leading-none">{priv.pits[i]}</span>
+      <span className="text-[11px] font-bold">{'●'.repeat(Math.min(priv.pits[i], 4))}</span>
     </button>
   );
   return (

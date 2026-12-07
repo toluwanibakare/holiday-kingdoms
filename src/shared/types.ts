@@ -138,6 +138,14 @@ export interface TriviaQuestion {
   answer: number;
 }
 
+// Client-safe trivia question: the correct answer index never leaves the
+// server. Clients get the question text and the shuffled options only; the
+// server scores their picked index against the answer it kept.
+export interface PublicTriviaQuestion {
+  q: string;
+  options: string[];
+}
+
 export type Phase = 'lobby' | 'earn' | 'build' | 'ended';
 
 export interface DuelState {
@@ -146,6 +154,22 @@ export interface DuelState {
   targetId: string;
   status: 'pending' | 'active' | 'done';
   questions: TriviaQuestion[];
+  questionIndex: number;
+  questionEndsAt: number;
+  answers: Record<string, { correct: boolean; ms: number }[]>;
+  winnerId: string | null;
+  stolen: number;
+}
+
+// Duel state as clients see it: same as DuelState but the questions carry no
+// answer index. The server keeps the full DuelState internally and strips
+// the answers when it broadcasts the room.
+export interface PublicDuelState {
+  id: string;
+  challengerId: string;
+  targetId: string;
+  status: 'pending' | 'active' | 'done';
+  questions: PublicTriviaQuestion[];
   questionIndex: number;
   questionEndsAt: number;
   answers: Record<string, { correct: boolean; ms: number }[]>;
@@ -163,7 +187,7 @@ export interface RoomPublic {
   buildEndsAt: number;
   players: PlayerPublic[];
   winnerId: string | null;
-  duel: DuelState | null;
+  duel: PublicDuelState | null;
   pendingDuel: { id: string; challengerId: string; targetId: string; expiresAt: number } | null;
   allyInvites: { id: string; fromId: string; toId: string; expiresAt: number }[];
   log: string[];
@@ -171,7 +195,7 @@ export interface RoomPublic {
 
 // Per-player private round payloads, sent only to that player.
 export type RoundPrivate =
-  | { game: 'holiday-trivia' | 'naija-trivia'; questions: TriviaQuestion[]; questionIndex: number; questionEndsAt: number }
+  | { game: 'holiday-trivia' | 'naija-trivia'; questions: PublicTriviaQuestion[]; questionIndex: number; questionEndsAt: number }
   | { game: 'word-scramble'; words: { scrambled: string; solved: boolean }[] }
   | { game: 'memory'; cards: string[] }
   | { game: 'ball-pool' }

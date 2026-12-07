@@ -7,6 +7,7 @@
 // end-game path in a second room. Exits non-zero if any check fails.
 import WebSocket from 'ws';
 import { HOLIDAY_WORDS, NAIJA_WORDS } from '../src/shared/data';
+import { HOLIDAY_TRIVIA, NAIJA_TRIVIA } from '../src/shared/trivia';
 import wordlist from '../src/shared/wordlist.json';
 import type {
   ClientMsg, GiftBag, PlayerPublic, RoomPublic, RoundPrivate, ServerMsg,
@@ -20,6 +21,31 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 let passed = 0;
 let failed = 0;
 const failures: string[] = [];
+
+// Trivia shuffle proof: every dealt question's correct-answer index, and
+// whether the option at that index still holds the bank's correct answer
+// text. The server never sends the answer index to clients, so the test
+// finds the correct option by matching the bank's correct option text
+// against the dealt options. The bank always stores the correct answer at
+// options[0]; the server shuffles on deal, so a correct shuffle means the
+// seen indices vary and the text at the dealt answer index still matches
+// the bank's correct option.
+const seenTriviaAnswers: number[] = [];
+let triviaRemapBad = 0;
+const BANK_BY_Q = new Map(
+  [...HOLIDAY_TRIVIA, ...NAIJA_TRIVIA].map((q) => [q.q, q]),
+);
+// Find the correct option's index in a dealt question, using the bank.
+function correctAnswerIndex(q: { q: string; options: string[] }): number {
+  const bank = BANK_BY_Q.get(q.q);
+  if (!bank) return -1;
+  return q.options.indexOf(bank.options[bank.answer]);
+}
+function recordTriviaDealt(q: { q: string; options: string[] }) {
+  const idx = correctAnswerIndex(q);
+  seenTriviaAnswers.push(idx);
+  if (idx < 0) triviaRemapBad++;
+}
 function check(name: string, ok: boolean, detail = '') {
   if (ok) {
     passed++;
@@ -105,7 +131,9 @@ async function playTrivia(c: Client) {
       const idx = priv.questionIndex;
       if (!answered.has(idx) && priv.questions[idx]) {
         answered.add(idx);
-        c.send({ type: 'trivia-answer', q: idx, answer: priv.questions[idx].answer });
+        const dealt = priv.questions[idx];
+        recordTriviaDealt(dealt);
+        c.send({ type: 'trivia-answer', q: idx, answer: correctAnswerIndex(dealt) });
       }
     }
     await sleep(150);
@@ -417,8 +445,10 @@ async function main() {
             if (!duelAnswered.has(idx) && duel.questions[idx]) {
               duelAnswered.add(idx);
               const q = duel.questions[idx];
-              a.send({ type: 'duel-answer', q: idx, answer: q.answer });
-              b.send({ type: 'duel-answer', q: idx, answer: q.answer });
+              recordTriviaDealt(q);
+              const ans = correctAnswerIndex(q);
+              a.send({ type: 'duel-answer', q: idx, answer: ans });
+              b.send({ type: 'duel-answer', q: idx, answer: ans });
             }
             await sleep(150);
           }
@@ -564,6 +594,16 @@ async function main() {
   b.close();
   c.close();
   d.close();
+
+  // Trivia shuffle proof: at least the 3 duel questions are always dealt, so
+  // there is always something to check. If the server ever stops shuffling,
+  // every seen index is 0 and the first check fails.
+  check('trivia answers are shuffled, not always the first option',
+    seenTriviaAnswers.length >= 3 && seenTriviaAnswers.some((a) => a !== 0),
+    `answers seen: ${seenTriviaAnswers.join(',')}`);
+  check('shuffled trivia answers still point at the correct option text',
+    seenTriviaAnswers.length >= 3 && triviaRemapBad === 0,
+    `${triviaRemapBad} mismatched of ${seenTriviaAnswers.length} dealt`);
 
   console.log(`\nFlow test: ${passed} passed, ${failed} failed, ${giftBagsAfterRound} gift bags seen in the main game.`);
   if (failed > 0) {

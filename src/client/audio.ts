@@ -40,7 +40,7 @@ const JINGLE_BELLS: Step[] = [
 ];
 const JINGLE_BELLS_BPM = 138;
 
-export type SfxName = 'gift' | 'coin' | 'buy' | 'win' | 'lose' | 'join' | 'round' | 'click' | 'error';
+export type SfxName = 'gift' | 'coin' | 'buy' | 'win' | 'lose' | 'join' | 'round' | 'click' | 'error' | 'horn' | 'fanfare' | 'build';
 
 // Short one-shot jingles, played on top of the looping tune.
 const SFX: Record<SfxName, Step[]> = {
@@ -53,6 +53,12 @@ const SFX: Record<SfxName, Step[]> = {
   round: [['C5', 0.5], ['E5', 0.5], ['G5', 1]],
   click: [['A5', 0.4]],
   error: [['D4', 1], ['D4', 1]],
+  // Duel challenge call.
+  horn: [['C4', 1], ['G4', 1], ['C5', 1.6]],
+  // Crowning fanfare: a rising arpeggio with a held top note.
+  fanfare: [['C5', 1], ['E5', 1], ['G5', 1], ['C6', 2.5], ['G5', 1], ['C6', 3]],
+  // Build sound: three low hammer thuds, then a rising chime.
+  build: [['G3', 0.5], ['G3', 0.5], ['G3', 0.5], ['C5', 1], ['E5', 1], ['G5', 1.6]],
 };
 const SFX_BPM = 240;
 
@@ -305,6 +311,31 @@ const engine = new AudioEngine();
 
 export function playSfx(name: SfxName): void {
   engine.playSfx(name);
+}
+
+// Santa's laugh through speech synthesis, deep and slow. Deduped so a gift
+// bag and a game start landing together only ho once.
+let lastHo = 0;
+export function hoHoHo(): void {
+  if (engine.isMuted()) return;
+  const now = Date.now();
+  if (now - lastHo < 3000) return;
+  lastHo = now;
+  try {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance('Ho ho ho!');
+    u.pitch = 0.3;
+    u.rate = 0.7;
+    u.volume = 1;
+    const voices = window.speechSynthesis.getVoices();
+    const low = voices.find((v) => /male|daniel|david|fred|alex/i.test(v.name) && v.lang.startsWith('en'))
+      || voices.find((v) => v.lang.startsWith('en'));
+    if (low) u.voice = low;
+    window.speechSynthesis.speak(u);
+  } catch {
+    // Speech synthesis is not available; the jingles still play.
+  }
 }
 
 export function unlockAudio(): void {

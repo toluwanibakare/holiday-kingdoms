@@ -3,7 +3,7 @@
 // shifts to snowy night as the rounds go on, windows light up and stars come out.
 import { useEffect, useMemo, useRef } from 'react';
 import { useGameSocket } from './client/ws';
-import { playSfx, unlockAudio } from './client/audio';
+import { hoHoHo, playSfx, unlockAudio } from './client/audio';
 import { Confetti, GiftBagModal, Snowfall, SoundToggle, Stars } from './client/ui';
 import { BuildScreen, EarnScreen, EndScreen, HomeScreen, LobbyScreen } from './client/screens';
 
@@ -16,7 +16,7 @@ function mixColor(c1: [number, number, number], c2: [number, number, number], t:
 
 export default function App() {
   const sock = useGameSocket();
-  const { room, youId, giftBag, error } = sock;
+  const { room, youId, giftBag, error, lastResult } = sock;
 
   // Day and night cycle: round 0 is daylight, round 5 is full night.
   const darkness = room ? Math.min(1, room.round / 5) : 0;
@@ -53,6 +53,62 @@ export default function App() {
   useEffect(() => {
     if (error) playSfx('error');
   }, [error]);
+
+  // Santa laughs and coins chime whenever a gift bag arrives.
+  useEffect(() => {
+    if (!giftBag) return;
+    hoHoHo();
+    if (giftBag.coins > 0 || giftBag.bricks > 0) playSfx('coin');
+  }, [giftBag]);
+
+  // Game start: Santa laughs as the first round begins.
+  const prevPhase = useRef<string | null>(null);
+  const prevRound = useRef(0);
+  useEffect(() => {
+    if (!room) return;
+    if (room.phase === 'earn' && room.round === 1
+      && (prevPhase.current !== 'earn' || prevRound.current !== 1)) {
+      hoHoHo();
+    }
+    prevPhase.current = room.phase;
+    prevRound.current = room.round;
+  }, [room]);
+
+  // Round result: a win jingle when you win the round.
+  const prevResult = useRef<typeof lastResult>(null);
+  useEffect(() => {
+    if (!lastResult || lastResult === prevResult.current) return;
+    prevResult.current = lastResult;
+    const mine = lastResult.results.find((r) => r.playerId === youId);
+    if (mine?.winner) playSfx('win');
+  }, [lastResult, youId]);
+
+  // A new building on your village plays the build sound.
+  const prevBuildings = useRef(0);
+  const buildingCount = you ? Object.values(you.buildings).reduce((s, n) => s + n, 0) : 0;
+  useEffect(() => {
+    if (buildingCount > prevBuildings.current) playSfx('build');
+    prevBuildings.current = buildingCount;
+  }, [buildingCount]);
+
+  // A duel challenge sounds the horn.
+  const prevPendingDuel = useRef<string | null>(null);
+  useEffect(() => {
+    const pd = room?.pendingDuel;
+    if (pd && pd.id !== prevPendingDuel.current
+      && (pd.challengerId === youId || pd.targetId === youId)) {
+      playSfx('horn');
+    }
+    prevPendingDuel.current = pd ? pd.id : null;
+  }, [room, youId]);
+
+  // Crowning: a victory fanfare on the end screen.
+  const prevEndPhase = useRef(false);
+  useEffect(() => {
+    const ended = room?.phase === 'ended';
+    if (ended && !prevEndPhase.current) playSfx('fanfare');
+    prevEndPhase.current = !!ended;
+  }, [room?.phase]);
 
   return (
     <div className="min-h-full transition-colors duration-1000" style={{ background: bg }}>

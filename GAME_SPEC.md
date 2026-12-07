@@ -36,11 +36,42 @@ leaderboard. The biggest kingdom at the end is crowned Holiday Monarch.
 - Powers come from Santa's gift bags only. They are the kingdom's armory.
 
 ## Visuals
+- Clash of Clans style game UI, not a plain form. The kingdom view is a village scene:
+  snowy ground with building plots, and every building the player owns is visible on
+  it (cottage, bakery, market, tower, castle), drawn as SVG/CSS art, tappable, with
+  build states. Top resource bar shows coins, bricks and kingdom points. Bottom action
+  bar has Build, Duel, Ally and Powers. Chunky gold-trimmed buttons, depth and shadows.
+- Visual references from TMB, in references/: village-runefall.png and
+  village-builder-3d.png show the village look to aim for: top bar with Menu and
+  resources, a rich village scene with paths, houses and decorations, a bottom bar with
+  build and upgrade buttons, and tapping a building opens a card with its description,
+  Cost and Bonus, and Buy buttons. Study the layout, spacing and feel. Do NOT copy
+  their artwork; draw original SVG/CSS art in the same spirit, snowy and holiday.
+  LESSON (TMB, 2 Dec): the first village rework failed because buildings rendered as
+  flat grey boxes with labels and the scene read as empty. A bought building must
+  render as a real, colourful building illustration on its plot; an unbuilt plot shows
+  a faint foundation outline, never a grey box. Screenshots must show the village
+  WITH buildings bought, not empty plots.
+- Mini-games look like references/match3-board.png: big colourful tiles on a board,
+  a big GO button, reward chips on top, character faces. Even the games that are not
+  match-3 use the same language: chunky tiles, bright colours, big tap targets.
 - Snowy holiday theme throughout. Day and night cycle: the scene starts in snowy
   daylight and shifts to snowy night as the rounds go on, with windows lighting up and
-  stars coming out.
+  stars coming out. The cycle changes the village lighting.
+- The lobby is styled as a game screen too, with the room code, player cards and start
+  button in the same game UI language.
 - Cool graphics but light enough to run smoothly in the browser on phones. No install,
   everything runs in the browser.
+
+## Sounds
+- Santa's "ho ho ho" plays when a gift bag arrives and at game start, using the
+  browser's speech synthesis with a deep slow voice.
+- Jingle sounds synthesized with the Web Audio API, no audio files needed: jingle
+  bells on round wins, coin chime on earnings, build sound when a building is placed,
+  duel horn on a challenge, victory fanfare at the crowning, soft jingle loop on the
+  end screen.
+- A mute toggle sits in the HUD. All sounds are synthesized in code so the repo stays
+  text-only.
 
 ## Players and rooms
 - 2-8 players per room. One room per family.
@@ -129,5 +160,21 @@ leaderboard. The biggest kingdom at the end is crowned Holiday Monarch.
 ## Status
 - Spec written Dec 1, 2026, revised same day with Santa gift bags, powers, snowy
   day/night visuals, Ball Pool and Naija games (Naija trivia, Naija words, Naija Ludo).
-- Build in progress. Netlify account confirmed Dec 1 (TMB signs in with GitHub).
-  Not yet deployed, not yet submitted.
+- Build in progress. UI direction revised 2 Dec: Clash of Clans-style village UI and
+  sounds (Santa ho ho ho, jingles); visual references saved in references/ (village
+  builder and match-3 board). Logo built 2 Dec: golden castle with crown in a navy
+  badge, files in public/ (holiday-kingdoms-mark.svg, holiday-kingdoms-logo.svg,
+  holiday-kingdoms-logo-horizontal.svg) plus 1024px PNGs in logo/. Blender 3D buildings
+  built 2 Dec (blender/buildings.py): Cottage, Bakery, Market, Tower, Castle as .glb in
+  public/models/ with preview renders in blender/renders/; Blender 4.5.9 LTS at
+  ~/workspace/tools/blender/, headless Cycles CPU renders (EEVEE needs a GPU, none here).
+  Characters built 2 Dec (blender/characters.py, realistic proportions, Clash of Clans
+  feel, less cartoony): Santa/Elder Claus, Pip the Builder, Villager, Guard, Holiday
+  Monarch as .glb in public/models/characters/ with previews in blender/renders/characters/.
+  Detail pass 2 Dec (smoother coats, fabric weave, buttons, rivets, crest, gifts, tools).
+  Wired into the 3D village 2 Dec (GltfModels.tsx loads GLBs with procedural fallback;
+  Buildings3D.tsx and Villagers.tsx updated; verified in the landing village).
+  Repo: https://github.com/toluwanibakare/holiday-kingdoms (public).
+  First push 1 Dec (initial commit 7dadab76). Work goes up at intervals on branches
+  with pull requests into main, merged after creation. Netlify account confirmed
+  Dec 1 (TMB signs in with GitHub). Not yet deployed, not yet submitted.
