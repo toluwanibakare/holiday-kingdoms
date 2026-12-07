@@ -1,12 +1,13 @@
 // Interactive snowy 3D village canvas with device-orientation framing, ACES lighting, and Runefall-style HUD.
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Stars as ThreeStars } from '@react-three/drei';
 import * as THREE from 'three';
 import type { PlayerPublic } from '../../shared/types';
 import { BUILDINGS, guardCountForLevel } from '../../shared/types';
-import { playSfx } from '../audio';
+import { playSfx, setVillageAmbience } from '../audio';
+import type { AmbienceZone } from '../audio';
 import { Terrain } from './Terrain';
 import { BuildingPlot } from './Buildings3D';
 import { EmblemStatue } from './EmblemStatue';
@@ -42,6 +43,44 @@ function ResponsiveCameraRig({ preset }: { preset: CameraPreset }) {
     }
   }, [camera, preset]);
 
+  return null;
+}
+
+// Reads the camera a few times a second and steers the village ambience:
+// the look point picks the zone (bakery, market, plaza, icy water, or the
+// quiet edge) and the camera distance sets how close, and how clear, it
+// sounds. The closer you zoom, the clearer the place sounds.
+const AMB_ZONES: { zone: AmbienceZone; x: number; z: number }[] = [
+  { zone: 'bakery', x: -5.2, z: -3.1 },
+  { zone: 'market', x: 3.9, z: 3.6 },
+  { zone: 'plaza', x: 0, z: 0.35 },
+  { zone: 'water', x: 9.4, z: 5.5 },
+];
+
+function VillageAmbience() {
+  const camera = useThree((s) => s.camera);
+  const controls = useThree((s) => s.controls) as unknown as { target?: THREE.Vector3 } | null;
+  const last = useRef(0);
+  useFrame((_, delta) => {
+    last.current += delta;
+    if (last.current < 0.2) return;
+    last.current = 0;
+    const target = controls?.target ?? new THREE.Vector3(0, 0, 0);
+    const dist = camera.position.distanceTo(target);
+    const closeness = Math.max(0, Math.min(1, 1.15 - dist / 16));
+    let zone: AmbienceZone = 'edge';
+    if (Math.hypot(target.x, target.z) <= 9) {
+      let best = Infinity;
+      for (const z of AMB_ZONES) {
+        const d = Math.hypot(target.x - z.x, target.z - z.z);
+        if (d < best) {
+          best = d;
+          zone = z.zone;
+        }
+      }
+    }
+    setVillageAmbience(zone, closeness);
+  });
   return null;
 }
 
@@ -162,6 +201,7 @@ export function VillageScene({
 
   return (
     <div
+      data-village-scene
       className={`relative w-full overflow-hidden bg-[#09142e] ${
         isLanding ? 'h-full' : `rounded-3xl border-2 border-amber-300/40 shadow-2xl ${heightClass}`
       }`}
@@ -271,6 +311,8 @@ export function VillageScene({
             kingdomName={player.name}
             darkness={dark}
           />
+
+          <VillageAmbience />
 
           {effectiveNeighbors.length > 0 && (
             <NeighborKingdoms

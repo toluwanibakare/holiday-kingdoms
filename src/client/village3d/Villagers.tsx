@@ -1,4 +1,13 @@
 // Animated 3D villagers, patrolling guards, varied village workers, Santa Claus, and his 4-reindeer chariot.
+// The Blender GLB characters (Santa, Pip, Villager, Guard, Monarch) replace the
+// procedural figures when their files are present in public/models/characters/;
+// the procedural figures stay as the fallback so the village never breaks.
+//
+// Walkers follow looped routes but never clip through solid objects or each
+// other: every step is resolved against the collision circles in
+// collision.ts, and static figures register their spots too. Villagers and
+// guards also chat when they meet: short speech bubbles, warm and in the
+// game's voice.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
@@ -6,6 +15,13 @@ import * as THREE from 'three';
 import type { CharacterId } from '../../shared/types';
 import { playReindeerSound } from '../audio';
 import { CHARACTER_GLB, GltfOrFallback } from './GltfModels';
+import {
+  CHARACTER_RADIUS,
+  registerCharacter,
+  resolveCharacterStep,
+  unregisterCharacter,
+  getCharacterPositions,
+} from './collision';
 
 interface VillagerRoute {
   points: [number, number][];
@@ -60,7 +76,7 @@ const ROUTES: VillagerRoute[] = [
     gltfName: 'guard',
   },
   {
-    points: [[3.6, -1.4], [5.8, -1.2], [5.2, -3.8], [3.2, -3.2]],
+    points: [[3.4, -1.2], [5.4, 0.8], [6.8, -0.8], [7.6, -3.4], [6.2, -5.2], [4.4, -4.6], [3.0, -4.2]],
     speed: 0.21,
     offset: 0.72,
     coatColor: '#4a5568',
@@ -76,8 +92,67 @@ const ROUTES: VillagerRoute[] = [
     coatColor: '#3b4a5e',
     hatColor: '#cbd5e1',
     isGuard: true,
+    gltfName: 'guard',
+  },
+  // Guards on the village edge patrol: a wide loop around the whole island,
+  // past the farm, the treehouse, the harbor and the pines.
+  {
+    points: [[-7.2, 5.2], [-7.6, -4.2], [-2.0, -7.6], [4.6, -7.4], [8.2, -3.0], [8.0, 4.6], [2.0, 7.8], [-3.0, 7.6]],
+    speed: 0.16,
+    offset: 0.1,
+    coatColor: '#4a5568',
+    hatColor: '#cbd5e1',
+    isGuard: true,
+    gltfName: 'guard',
+  },
+  // Guards on the castle and tower patrol: a loop around the keep plateau
+  // and the tower that stays clear of both plots, the well and the fountain,
+  // so the patrol walks around the buildings instead of through them.
+  {
+    points: [[-2.6, -2.2], [0, -2.0], [2.6, -2.8], [3.4, -4.4], [5.0, -4.8], [6.6, -5.0], [7.4, -3.6], [7.8, -1.0], [5.6, 0.6], [3.6, 0.6], [0.2, -1.6], [-2.2, -1.4]],
+    speed: 0.2,
+    offset: 0.55,
+    coatColor: '#4a5568',
+    hatColor: '#d4a017',
+    isGuard: true,
+    gltfName: 'guard',
   },
 ];
+
+// Short warm chatter lines, in the game's voice. No em dashes.
+const VILLAGER_LINES = [
+  'Fresh bread at the bakery today.',
+  'The castle looks grand in the snow.',
+  'Santa is coming soon, I can feel it.',
+  'My cottage roof held up all night.',
+  'Race you to the market?',
+  'The tower lights look lovely tonight.',
+  'Hot cocoa at the market, best in the north.',
+  'Did you see the new tower? So tall.',
+];
+const GUARD_LINES = [
+  'All quiet on the north wall.',
+  'The tower light is burning bright.',
+  'No trouble tonight, friend.',
+  'Patrol again at dawn.',
+  'The keep is safe. Keep walking.',
+];
+const REPLIES = ['Ha, true.', 'You said it.', 'Tell me more.', 'Ha!', 'I know, right?', 'Mmm, yes.'];
+
+interface ActiveChat {
+  a: string;
+  b: string;
+  lineA: string;
+  lineB: string;
+  until: number;
+}
+
+// One chat at a time across the village, so bubbles stay readable.
+let activeChat: ActiveChat | null = null;
+
+function pick<T>(arr: T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
 
 function ProceduralFigure({ route }: { route: VillagerRoute }) {
   return (
@@ -115,12 +190,27 @@ function ProceduralFigure({ route }: { route: VillagerRoute }) {
   );
 }
 
-function VillagerActor({ route, isNight }: { route: VillagerRoute; isNight: boolean }) {
+function ChatBubble({ line }: { line: string }) {
+  return (
+    <Html position={[0, 1.3, 0]} center distanceFactor={14} zIndexRange={[40, 0]} style={{ pointerEvents: 'none' }}>
+      <div className="relative w-max max-w-[150px] rounded-2xl bg-white px-2.5 py-1.5 text-center text-[11px] font-bold leading-snug text-slate-800 shadow-lg">
+        {line}
+        <span className="absolute -bottom-[5px] left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 bg-white" />
+      </div>
+    </Html>
+  );
+}
+
+function VillagerActor({ route, index, isNight }: { route: VillagerRoute; index: number; isNight: boolean }) {
+  const id = `walker-${index}`;
   const ref = useRef<THREE.Group>(null);
   const curve = useMemo(
     () => new THREE.CatmullRomCurve3(route.points.map(([x, z]) => new THREE.Vector3(x, 0.06, z)), true),
     [route.points]
   );
+  const lastChatCheck = useRef(0);
+  const cooldownUntil = useRef(0);
+  const [chatLine, setChatLine] = useState<string | null>(null);
 
   useFrame(({ clock }) => {
     const g = ref.current;
@@ -131,12 +221,46 @@ function VillagerActor({ route, isNight }: { route: VillagerRoute; isNight: bool
     const pos = curve.getPointAt(t);
     const next = curve.getPointAt((t + 0.01) % 1);
     const bob = Math.abs(Math.sin(clock.getElapsedTime() * 8 * speedFactor + route.offset * 10)) * (isNight && !route.isGuard ? 0.02 : 0.07);
-    g.position.set(pos.x, pos.y + bob, pos.z);
+    // Stay out of buildings, trees and solid objects, and out of the other
+    // characters, then record the settled spot for everyone else.
+    const [x, z] = resolveCharacterStep(id, pos.x, pos.z, CHARACTER_RADIUS);
+    g.position.set(x, pos.y + bob, z);
     g.lookAt(next.x, pos.y + bob, next.z);
+
+    // Chatter: when two walkers meet, one starts a short chat and the other
+    // answers. Checked a few times a second, with a cooldown after each chat.
+    const now = clock.getElapsedTime();
+    if (now - lastChatCheck.current > 0.4) {
+      lastChatCheck.current = now;
+      if (activeChat && now > activeChat.until) activeChat = null;
+      const mine = activeChat && (activeChat.a === id || activeChat.b === id) && now <= activeChat.until
+        ? (activeChat.a === id ? activeChat.lineA : activeChat.lineB)
+        : null;
+      if (mine !== chatLine) setChatLine(mine);
+      if (!activeChat && now > cooldownUntil.current) {
+        let best: string | null = null;
+        let bestD = 2.4;
+        for (const [otherId, o] of getCharacterPositions()) {
+          if (otherId === id || !otherId.startsWith('walker-')) continue;
+          const d = Math.hypot(o.x - x, o.z - z);
+          if (d < bestD) {
+            bestD = d;
+            best = otherId;
+          }
+        }
+        if (best) {
+          const lines = route.isGuard ? GUARD_LINES : VILLAGER_LINES;
+          activeChat = { a: id, b: best, lineA: pick(lines), lineB: pick(REPLIES), until: now + 3.6 };
+          cooldownUntil.current = now + 7 + Math.random() * 6;
+          setChatLine(activeChat.lineA);
+        }
+      }
+    }
   });
 
   return (
     <group ref={ref}>
+      {chatLine && <ChatBubble line={chatLine} />}
       {route.gltfName ? (
         <GltfOrFallback
           url={CHARACTER_GLB[route.gltfName].url}
@@ -502,10 +626,21 @@ export function Villagers({ isNight = false, guardCount = 3 }: { isNight?: boole
     ...ROUTES.filter((r) => !r.isGuard),
     ...guardRoutes.slice(0, Math.max(0, Math.min(guardRoutes.length, guardCount))),
   ];
+  // Static figures never move, but walkers must still steer around them.
+  useEffect(() => {
+    registerCharacter('santa', -1.85, 4.8);
+    registerCharacter('pip', -3.8, -1.6);
+    registerCharacter('monarch', 0, -3.4);
+    return () => {
+      unregisterCharacter('santa');
+      unregisterCharacter('pip');
+      unregisterCharacter('monarch');
+    };
+  }, []);
   return (
     <group>
-      {shownRoutes.map((r, i) => (
-        <VillagerActor key={i} route={r} isNight={isNight} />
+      {shownRoutes.map((r) => (
+        <VillagerActor key={ROUTES.indexOf(r)} route={r} index={ROUTES.indexOf(r)} isNight={isNight} />
       ))}
       <SantaAndSleigh />
       {!isNight && <ActivityCharacters />}
@@ -525,6 +660,10 @@ export function PlayerAvatar({ character }: { character: CharacterId }) {
   const ref = useRef<THREE.Group>(null);
   const colors = AVATAR_COLORS[character] ?? AVATAR_COLORS.villager;
   const glb = CHARACTER_GLB[character] ?? CHARACTER_GLB.villager;
+  useEffect(() => {
+    registerCharacter('player-avatar', 2.6, 3.6);
+    return () => unregisterCharacter('player-avatar');
+  }, []);
   useFrame(({ clock }) => {
     if (!ref.current) return;
     const t = clock.getElapsedTime();

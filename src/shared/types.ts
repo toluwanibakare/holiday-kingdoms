@@ -210,6 +210,36 @@ export interface PlayerPublic {
   giftedThisRound: boolean;
 }
 
+// ---- Kingdom scouting: the duel edge ----
+// The numbers are the levels system's shared strength: the server computes
+// attack and defense for every kingdom and sends them to the client, so the
+// scouting panel shows exactly what the server will use. Nothing is hidden.
+// A kingdom that set its military for war gains +20 defense in defenseFor;
+// a kingdom at peace does not, and its attacker gets the surprise bonus.
+export type DuelBonusReason = 'surprise' | 'war-footing';
+
+export interface DuelBonus {
+  playerId: string;
+  reason: DuelBonusReason;
+}
+
+// The duel edge, decided by the server at duel start from the two kingdoms'
+// visible stats. A defender who never set their military for war is caught
+// unaware, so the attacker starts one point up and can win even against a
+// stronger kingdom. A war-ready defender whose defense holds the attacker's
+// attack starts one point up instead. Strength alone never decides the
+// fight: the trivia answers still decide it, the bonus only tips one point.
+export function duelBonusFor(
+  challenger: { id: string; attack: number },
+  target: { id: string; defense: number; militaryReady: boolean },
+): DuelBonus | null {
+  if (!target.militaryReady) return { playerId: challenger.id, reason: 'surprise' };
+  if (target.defense >= challenger.attack) {
+    return { playerId: target.id, reason: 'war-footing' };
+  }
+  return null;
+}
+
 export interface GiftBag {
   coins: number;
   bricks: number;
@@ -244,6 +274,9 @@ export interface DuelState {
   answers: Record<string, { correct: boolean; ms: number }[]>;
   winnerId: string | null;
   stolen: number;
+  // Server-decided duel edge from the scouting stats. One bonus point in
+  // the trivia score for the named player, or null for an even fight.
+  bonus: DuelBonus | null;
 }
 
 // Duel state as clients see it: same as DuelState but the questions carry no
@@ -260,6 +293,7 @@ export interface PublicDuelState {
   answers: Record<string, { correct: boolean; ms: number }[]>;
   winnerId: string | null;
   stolen: number;
+  bonus: DuelBonus | null;
 }
 
 export interface RoomPublic {
@@ -320,6 +354,7 @@ export type ClientMsg =
   | { type: 'duel-accept'; duelId: string }
   | { type: 'duel-decline'; duelId: string }
   | { type: 'duel-answer'; q: number; answer: number }
+  | { type: 'set-military-ready'; ready: boolean }
   | { type: 'ally-invite'; targetId: string }
   | { type: 'ally-accept'; inviteId: string }
   | { type: 'ally-decline'; inviteId: string }

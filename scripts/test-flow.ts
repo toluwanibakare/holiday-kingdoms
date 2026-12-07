@@ -428,12 +428,16 @@ async function main() {
     }
     if (!bought && me.coins >= 10) {
       const ptsBefore = me.kingdomPoints;
+      const bpBefore = me.buildingPoints;
       a.send({ type: 'buy', building: 'cottage' });
+      // The first-time village starts with only the castle, so the first
+      // cottage is the buy landing. Wait for it before reading the points,
+      // or the check reads the pre-buy room state.
       const okBuy = await a.waitFor(() => (a.me()?.buildings.cottage || 0) >= 1, 3000, 'cottage bought');
       check('buy a cottage in the build phase', okBuy);
       if (okBuy) {
         bought = true;
-        check('cottage gives 5 building points', (a.me()?.buildingPoints || 0) >= 5);
+        check('cottage gives 5 building points', (a.me()?.buildingPoints || 0) === bpBefore + 5);
         check('leaderboard points update after buy', (a.me()?.kingdomPoints || 0) === ptsBefore - 10 + 5,
           `before ${ptsBefore}, after ${a.me()?.kingdomPoints}`);
         const sorted = [...(a.room?.players || [])].map((p) => p.kingdomPoints);
@@ -444,10 +448,15 @@ async function main() {
 
     if (round === 1 && !dueled) {
       // Duel: A challenges B, B accepts, both answer 3 questions.
+      // Military stance first: A sets for war, B stays at peace, so the
+      // server gives the challenger the surprise bonus when the duel starts.
       const aCoinsBefore = a.me()!.coins;
       const bCoinsBefore = b.me()!.coins;
       const aPowersBefore = [...(a.me()?.powers || [])];
       const bPowersBefore = [...(b.me()?.powers || [])];
+      a.send({ type: 'set-military-ready', ready: true });
+      const militarySet = await a.waitFor(() => a.me()?.militaryReady === true, 3000, 'military-ready flag shows');
+      check('set-military-ready toggles the flag', militarySet);
       a.send({ type: 'duel-challenge', targetId: b.youId! });
       const invited = await b.waitFor(() => !!b.room?.pendingDuel, 3000, 'duel invite arrives');
       check('duel challenge reaches the target', invited);
@@ -457,6 +466,8 @@ async function main() {
         const active = await a.waitFor(() => a.room?.duel?.status === 'active', 3000, 'duel goes active');
         check('duel goes active on accept', active);
         if (active) {
+          const duelNow = a.room?.duel;
+          check('duel carries the surprise bonus for the challenger', duelNow?.bonus?.playerId === a.youId && duelNow?.bonus?.reason === 'surprise', duelNow?.bonus?.reason || 'none');
           const duelAnswered = new Set<number>();
           const start = Date.now();
           while (Date.now() - start < 40_000) {

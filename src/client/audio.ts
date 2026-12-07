@@ -42,6 +42,10 @@ const JINGLE_BELLS_BPM = 138;
 
 export type SfxName = 'gift' | 'coin' | 'buy' | 'win' | 'lose' | 'join' | 'round' | 'click' | 'error' | 'horn' | 'fanfare' | 'build';
 
+// Village ambience zones. The camera's look point picks the zone, and the
+// camera distance sets how close, and how clear, it sounds.
+export type AmbienceZone = 'plaza' | 'market' | 'bakery' | 'water' | 'edge';
+
 // Short one-shot jingles, played on top of the looping tune.
 const SFX: Record<SfxName, Step[]> = {
   gift: [['C5', 1], ['E5', 1], ['G5', 1], ['C6', 2]],
@@ -67,7 +71,14 @@ class AudioEngine {
   private master: GainNode | null = null;
   private musicGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
+  private ambGain: GainNode | null = null;
+  private windGain: GainNode | null = null;
+  private murmurGain: GainNode | null = null;
+  private waterGain: GainNode | null = null;
+  private bustleGain: GainNode | null = null;
+  private ambStarted = false;
   private noise: AudioBuffer | null = null;
+  private ambNoise: AudioBuffer | null = null;
   private timer: number | null = null;
   private nextNoteTime = 0;
   private nextBeatTime = 0;
@@ -107,16 +118,20 @@ class AudioEngine {
     const master = ctx.createGain();
     const music = ctx.createGain();
     const sfx = ctx.createGain();
+    const amb = ctx.createGain();
     music.gain.value = 0.5;
     sfx.gain.value = 0.9;
+    amb.gain.value = 1;
     master.gain.value = this.muted ? 0 : 1;
     music.connect(master);
     sfx.connect(master);
+    amb.connect(master);
     master.connect(ctx.destination);
     this.ctx = ctx;
     this.master = master;
     this.musicGain = music;
     this.sfxGain = sfx;
+    this.ambGain = amb;
 
     // White noise used for the sleigh bell shimmer under the tune.
     const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.2), ctx.sampleRate);
@@ -132,7 +147,10 @@ class AudioEngine {
     if (!ctx) return;
     this.unlocked = true;
     if (ctx.state === 'suspended') void ctx.resume();
-    if (!this.muted) this.startMusic();
+    if (!this.muted) {
+      this.startMusic();
+      this.startAmbience();
+    }
   }
 
   setMuted(m: boolean): void {
@@ -153,6 +171,7 @@ class AudioEngine {
       if (this.unlocked && ctx) {
         if (ctx.state === 'suspended') void ctx.resume();
         this.startMusic();
+        this.startAmbience();
       }
     }
     this.emit();
@@ -175,6 +194,91 @@ class AudioEngine {
       window.clearInterval(this.timer);
       this.timer = null;
     }
+  }
+
+  // Village ambience: looped filtered noise, all synthesised, nothing
+  // downloaded. Wind is the base layer everywhere. Murmur is soft voices
+  // near the plaza, bakery and market. Water is the icy cove and the
+  // fountain trickle. Bustle is the bright market crowd. Every layer runs
+  // through the master gain, so the mute toggle silences ambience along
+  // with the music and sound effects.
+  private startAmbience(): void {
+    const ctx = this.ensure();
+    if (!ctx || !this.ambGain || this.muted || this.ambStarted) return;
+    if (ctx.state === 'suspended') void ctx.resume();
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 2), ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    this.ambNoise = buf;
+
+    const layer = (
+      type: BiquadFilterType,
+      freq: number,
+      q: number,
+      base: number,
+      lfoHz: number,
+      lfoAmt: number,
+    ): GainNode => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = freq;
+      filter.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.value = base;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = lfoHz;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = lfoAmt;
+      lfo.connect(lfoGain);
+      lfoGain.connect(g.gain);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.ambGain!);
+      src.start();
+      lfo.start();
+      return g;
+    };
+
+    this.windGain = layer('lowpass', 320, 0.4, 0.045, 0.08, 0.018);
+    this.murmurGain = layer('bandpass', 550, 0.9, 0, 0.11, 0.012);
+    this.waterGain = layer('lowpass', 240, 0.4, 0, 0.06, 0.015);
+    this.bustleGain = layer('bandpass', 1500, 0.6, 0, 0.13, 0.008);
+    this.ambStarted = true;
+  }
+
+  // Called a few times a second from the village scene with the camera's
+  // look point zone and how close the camera is (0 far, 1 right on top).
+  // Gains ease toward their targets so the soundscape crossfades instead
+  // of jumping.
+  setAmbience(zone: AmbienceZone, closeness: number): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted) return;
+    if (!this.ambStarted) {
+      if (this.unlocked) this.startAmbience();
+      else return;
+    }
+    const c = Math.max(0, Math.min(1, closeness));
+    const t = ctx.currentTime;
+    const aim = (g: GainNode | null, v: number) => {
+      if (g) g.gain.setTargetAtTime(v, t, 0.5);
+    };
+    const murmurByZone: Record<AmbienceZone, number> = {
+      plaza: 0.05, market: 0.06, bakery: 0.045, water: 0.01, edge: 0,
+    };
+    const waterByZone: Record<AmbienceZone, number> = {
+      plaza: 0.02, market: 0, bakery: 0, water: 0.07, edge: 0,
+    };
+    const bustleByZone: Record<AmbienceZone, number> = {
+      plaza: 0.015, market: 0.05, bakery: 0, water: 0, edge: 0,
+    };
+    aim(this.windGain, 0.045 - 0.015 * c);
+    aim(this.murmurGain, murmurByZone[zone] * c);
+    aim(this.waterGain, waterByZone[zone] * c);
+    aim(this.bustleGain, bustleByZone[zone] * c);
   }
 
   // Look-ahead scheduler: queue notes slightly before they are due so timing
@@ -399,6 +503,10 @@ export function hoHoHo(): void {
 
 export function unlockAudio(): void {
   engine.unlock();
+}
+
+export function setVillageAmbience(zone: AmbienceZone, closeness: number): void {
+  engine.setAmbience(zone, closeness);
 }
 
 export interface AudioControls {
