@@ -13,6 +13,7 @@ interface BuildingMeshProps {
   selected: boolean;
   darkness: number;
   kingdomColor: string;
+  kingdomLevel?: number;
   plotLayout?: Record<string, number>;
   justBuilt?: boolean;
   justBuiltKey?: number;
@@ -398,7 +399,7 @@ function CastleModel({ count, darkness, kingdomColor }: { count: number; darknes
   );
 }
 
-export function BuildingPlot({ buildingId, count, selected, darkness, kingdomColor, plotLayout, justBuilt = false, justBuiltKey = 0, onSelect }: BuildingMeshProps) {
+export function BuildingPlot({ buildingId, count, selected, darkness, kingdomColor, kingdomLevel = 1, plotLayout, justBuilt = false, justBuiltKey = 0, onSelect }: BuildingMeshProps) {
   const plot = getPlotConfig(buildingId, plotLayout);
   if (!plot) return null;
 
@@ -454,6 +455,17 @@ export function BuildingPlot({ buildingId, count, selected, darkness, kingdomCol
           distance={12}
           decay={1.6}
         />
+      )}
+      {/* Level 5 kingdom upgrade: the castle glows gold. Level 6 adds the
+          Holiday Monarch aura light above it. */}
+      {buildingId === 'castle' && count > 0 && kingdomLevel >= 5 && (
+        <mesh position={[0, 0.08, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[2.6, 2.95, 40]} />
+          <meshStandardMaterial color="#ffd700" emissive="#d4a017" emissiveIntensity={0.9} roughness={0.4} />
+        </mesh>
+      )}
+      {buildingId === 'castle' && count > 0 && kingdomLevel >= 6 && (
+        <pointLight position={[0, 3.6, 0]} color="#ffd700" intensity={2.2} distance={11} decay={1.6} />
       )}
       <BuildSparkles active={justBuilt} activeKey={justBuiltKey} />
     </group>

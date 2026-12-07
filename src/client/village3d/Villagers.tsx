@@ -618,7 +618,14 @@ function ActivityCharacters() {
   );
 }
 
-export function Villagers({ isNight = false }: { isNight?: boolean }) {
+export function Villagers({ isNight = false, guardCount = 3 }: { isNight?: boolean; guardCount?: number }) {
+  // Civilians always stroll. Guards patrol only up to the level's guard
+  // count, so a new guard visibly joins the patrol when the kingdom levels up.
+  const guardRoutes = ROUTES.filter((r) => r.isGuard);
+  const shownRoutes = [
+    ...ROUTES.filter((r) => !r.isGuard),
+    ...guardRoutes.slice(0, Math.max(0, Math.min(guardRoutes.length, guardCount))),
+  ];
   // Static figures never move, but walkers must still steer around them.
   useEffect(() => {
     registerCharacter('santa', -1.85, 4.8);
@@ -632,8 +639,8 @@ export function Villagers({ isNight = false }: { isNight?: boolean }) {
   }, []);
   return (
     <group>
-      {ROUTES.map((r, i) => (
-        <VillagerActor key={i} route={r} index={i} isNight={isNight} />
+      {shownRoutes.map((r) => (
+        <VillagerActor key={ROUTES.indexOf(r)} route={r} index={ROUTES.indexOf(r)} isNight={isNight} />
       ))}
       <SantaAndSleigh />
       {!isNight && <ActivityCharacters />}

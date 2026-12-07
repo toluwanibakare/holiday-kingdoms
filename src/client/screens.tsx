@@ -1,7 +1,7 @@
 // Screens: home (create/join), lobby, earn rounds, build phase, end screen.
 import { useEffect, useState } from 'react';
 import type { CharacterId, ClientMsg, PlayerPublic, PowerKind, RoomPublic } from '../shared/types';
-import { BUILDINGS, CHARACTERS, characterDef, GAME_NAMES, GAME_PAYS, KINGDOM_COLORS, KINGDOM_EMBLEMS, POWER_DESCS, POWER_ICONS, POWER_NAMES } from '../shared/types';
+import { BUILDINGS, BUILDING_LEVEL, CHARACTERS, characterDef, GAME_NAMES, GAME_PAYS, KINGDOM_COLORS, KINGDOM_EMBLEMS, POWER_DESCS, POWER_ICONS, POWER_NAMES } from '../shared/types';
 import type { GameSocket } from './ws';
 import { playSfx } from './audio';
 import { Countdown, SoundToggle } from './ui';
@@ -131,6 +131,7 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
     buildingPoints: 5,
     kingdomPoints: 65,
     duelWins: 0,
+    level: 1, xp: 0, xpToNext: 100, attack: 10, defense: 18, strength: 28, militaryReady: true,
     powers: [],
     allyId: 'demo-ally',
     frozenUntilRound: 0,
@@ -139,8 +140,6 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
     roundScore: 0,
     roundDone: false,
     giftedThisRound: false,
-    warReady: true,
-    level: 1,
   };
 
   return (
@@ -524,8 +523,11 @@ export function BuildScreen({ sock }: { sock: GameSocket }) {
             {BUILDINGS.map((b) => {
               const afford = you.coins >= b.coins && you.bricks >= b.bricks;
               const owned = you.buildings[b.id] || 0;
+              const isCastle = b.id === 'castle';
+              const needLevel = BUILDING_LEVEL[b.id] || 1;
+              const locked = !isCastle && you.level < needLevel;
               return (
-                <div key={b.id} className={`relative rounded-3xl border-2 border-[#d4a017]/50 bg-black/30 p-3 text-white shadow-[0_4px_0_rgba(0,0,0,0.35)] backdrop-blur-sm ${justBought === b.id ? 'animate-build-pop' : ''}`}>
+                <div key={b.id} className={`relative rounded-3xl border-2 border-[#d4a017]/50 bg-black/30 p-3 text-white shadow-[0_4px_0_rgba(0,0,0,0.35)] backdrop-blur-sm ${justBought === b.id ? 'animate-build-pop' : ''} ${locked ? 'opacity-70' : ''}`}>
                   {justBought === b.id && <SparkleBurst count={8} />}
                   <div className="flex items-center gap-2">
                     <span className="text-3xl">{b.icon}</span>
@@ -535,11 +537,21 @@ export function BuildScreen({ sock }: { sock: GameSocket }) {
                     </div>
                   </div>
                   <p className="mt-1 text-xs text-white/80">{b.desc}</p>
-                  <button disabled={!afford}
-                    onClick={() => buy(b.id)}
-                    className={`mt-2 ${BTN_GOLD}`}>
-                    Buy · 🪙 {b.coins} 🧱 {b.bricks}
-                  </button>
+                  {isCastle ? (
+                    <div className="mt-2 rounded-xl bg-amber-400/15 px-3 py-2 text-xs font-bold text-amber-200">
+                      🏰 Your kingdom. It grows as you level up.
+                    </div>
+                  ) : locked ? (
+                    <div className="mt-2 rounded-xl bg-black/40 px-3 py-2 text-xs font-bold text-white/70">
+                      🔒 Unlocks at level {needLevel}
+                    </div>
+                  ) : (
+                    <button disabled={!afford}
+                      onClick={() => buy(b.id)}
+                      className={`mt-2 ${BTN_GOLD}`}>
+                      Buy · 🪙 {b.coins} 🧱 {b.bricks}
+                    </button>
+                  )}
                 </div>
               );
             })}

@@ -448,11 +448,13 @@ export function Terrain({
   darkness,
   moonPhase = 'full',
   trees = [0, 1, 2, 3, 4, 5, 6, 7],
+  guardCount = 3,
   onChopTree,
 }: {
   darkness: number;
   moonPhase?: 'full' | 'half';
   trees?: number[];
+  guardCount?: number;
   onChopTree?: (treeIndex: number) => void;
 }) {
   const tex = useMemo(() => getVillageTextures(), []);
@@ -548,7 +550,7 @@ export function Terrain({
       <Fountain darkness={darkness} />
       <HarborDockAndBoat />
       <Landmarks darkness={darkness} />
-      <Villagers isNight={darkness > 0.55} />
+      <Villagers isNight={darkness > 0.55} guardCount={guardCount} />
       <SkyBodies darkness={darkness} moonPhase={moonPhase} />
 
       {pineSpots.map((p, idx) =>

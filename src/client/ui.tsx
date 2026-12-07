@@ -2,7 +2,7 @@
 // rivals panel (duels, allies, gifts, freeze) and the duel overlay.
 import { useEffect, useRef, useState } from 'react';
 import type { ClientMsg, GiftBag, PlayerPublic, PowerKind, RoomPublic } from '../shared/types';
-import { attackStrength, BUILDINGS, defenseStrength, duelBonusFor, effectiveDefense, POWER_DESCS, POWER_ICONS, POWER_NAMES } from '../shared/types';
+import { BUILDINGS, duelBonusFor, POWER_DESCS, POWER_ICONS, POWER_NAMES } from '../shared/types';
 import { playSfx, useAudio } from './audio';
 import { CoinCounter, CoinFlyBurst, SparkleBurst } from './effects';
 import { useNow } from './ws';
@@ -175,6 +175,33 @@ export function GiftBagModal({ bag, onClose }: { bag: GiftBag; onClose: () => vo
   );
 }
 
+// ---- Level up modal: a new level, its benefits, and a celebration ----
+export function LevelUpModal({ levelUp, onClose }: { levelUp: { level: number; benefits: string[] }; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/60 p-4">
+      <div className="animate-fade-in-up relative w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl">
+        <div className="animate-bag-pop relative text-7xl">
+          👑
+          <SparkleBurst count={10} />
+        </div>
+        <h2 className="mt-2 text-2xl font-black text-[#0b3d2e]">Level {levelUp.level} reached!</h2>
+        <p className="mt-1 text-sm text-[#5b6b62]">Your kingdom grows stronger.</p>
+        <ul className="mt-4 space-y-1.5 text-left">
+          {levelUp.benefits.map((b) => (
+            <li key={b} className="rounded-2xl bg-[#d4a017]/20 px-3 py-2 text-sm font-semibold text-[#7a5b00]">
+              ✨ {b}
+            </li>
+          ))}
+        </ul>
+        <button onClick={onClose}
+          className="mt-5 w-full rounded-2xl bg-[#0b3d2e] py-3 text-lg font-bold text-white shadow-lg active:scale-95">
+          Keep building
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ---- Kingdom card ----
 export function KingdomCard({ player, isYou, darkness, onUsePower, freezeMode, onFreezePick }:
   {
@@ -197,6 +224,22 @@ export function KingdomCard({ player, isYou, darkness, onUsePower, freezeMode, o
             {player.kingdomPoints} kingdom points
             {player.allyId && <span className="ml-1 rounded-full bg-pink-500/60 px-1.5 py-0.5 text-[10px]">🤝 allied</span>}
             {player.frozenUntilRound > 0 && <span className="ml-1 rounded-full bg-sky-500/60 px-1.5 py-0.5 text-[10px]">❄️ frozen</span>}
+          </div>
+          {/* Level, XP and kingdom strength: the level shows how strong the kingdom is. */}
+          <div className="mt-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold">
+              <span className="text-amber-300">⭐ Level {player.level}</span>
+              <span className="text-white/80">⚔️ {player.attack} 🛡️ {player.defense} · Strength {player.strength}</span>
+            </div>
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/40">
+              <div
+                className="h-full rounded-full bg-amber-400 transition-all duration-500"
+                style={{ width: `${player.xpToNext > 0 ? Math.min(100, (player.xp / (player.xp + player.xpToNext)) * 100) : 100}%` }}
+              />
+            </div>
+            <div className="mt-0.5 text-[10px] font-bold text-white/60">
+              {player.xpToNext > 0 ? `${player.xpToNext} XP to level ${player.level + 1}` : 'Max level reached'}
+            </div>
           </div>
         </div>
         <div className="text-right text-sm font-bold leading-tight">
@@ -279,6 +322,7 @@ export function Leaderboard({ players, youId }: { players: PlayerPublic[]; youId
             <span className="min-w-0 flex-1 truncate text-sm font-bold">
               {p.name} {p.allyId && '🤝'}
             </span>
+            <span className="rounded-full bg-black/25 px-1.5 py-0.5 text-[10px] font-black text-amber-200">Lv {p.level}</span>
             {moves[p.id] === 'up' && <span className="text-xs font-black text-emerald-300" title="Moved up">▲</span>}
             {moves[p.id] === 'down' && <span className="text-xs font-black text-red-300" title="Moved down">▼</span>}
             <span className="text-sm font-black">{p.kingdomPoints}</span>
@@ -299,10 +343,11 @@ function ScoutPanel({ you, rival, canChallenge, onChallenge }: {
   canChallenge: boolean;
   onChallenge: () => void;
 }) {
-  const attack = attackStrength(rival.buildings);
-  const fullDefense = defenseStrength(rival.buildings);
-  const defense = effectiveDefense(rival.buildings, rival.warReady);
-  const myAttack = attackStrength(you.buildings);
+  // Attack and defense are the server's shared strength numbers, so the
+  // panel shows exactly what the server will use in the duel.
+  const attack = rival.attack;
+  const defense = rival.defense;
+  const myAttack = you.attack;
   const bonus = duelBonusFor(you, rival);
   const buildingsOwned = BUILDINGS.filter((b) => (rival.buildings[b.id] || 0) > 0);
   return (
@@ -311,7 +356,7 @@ function ScoutPanel({ you, rival, canChallenge, onChallenge }: {
         <span className="text-sm font-black">🔍 Scouting {rival.name}</span>
         <span className="flex items-center gap-1">
           <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-black text-white">⭐ Lv {rival.level}</span>
-          {rival.warReady ? (
+          {rival.militaryReady ? (
             <span className="rounded-full bg-emerald-500/25 px-2 py-0.5 text-[11px] font-black text-emerald-300">🛡️ War Ready</span>
           ) : (
             <span className="rounded-full bg-amber-500/25 px-2 py-0.5 text-[11px] font-black text-amber-300">😴 At Peace, guard down</span>
@@ -319,9 +364,9 @@ function ScoutPanel({ you, rival, canChallenge, onChallenge }: {
         </span>
       </div>
       <p className="mt-1 text-xs leading-snug text-white/85">
-        {rival.warReady
+        {rival.militaryReady
           ? 'Their military is set for war. They fight at full strength and are much harder to beat.'
-          : 'They have not set their military for war. Their defense is halved, so a surprise attack can win even against a stronger kingdom.'}
+          : 'They have not set their military for war. Their guard is down, so a surprise attack can win even against a stronger kingdom.'}
       </p>
       <div className="mt-2 grid grid-cols-3 gap-1.5 text-center text-xs">
         <div className="rounded-xl bg-black/30 px-1 py-1.5">
@@ -330,7 +375,7 @@ function ScoutPanel({ you, rival, canChallenge, onChallenge }: {
         </div>
         <div className="rounded-xl bg-black/30 px-1 py-1.5">
           <div className="text-[10px] font-bold uppercase text-emerald-300/80">Defense</div>
-          <div className="text-base font-black">🛡️ {defense}{!rival.warReady && <span className="text-[11px] text-white/60"> (full {fullDefense})</span>}</div>
+          <div className="text-base font-black">🛡️ {defense}</div>
         </div>
         <div className="rounded-xl bg-black/30 px-1 py-1.5">
           <div className="text-[10px] font-bold uppercase text-white/70">Points</div>
@@ -359,13 +404,13 @@ function ScoutPanel({ you, rival, canChallenge, onChallenge }: {
       </div>
       <div className="mt-2 rounded-xl bg-amber-400/15 px-2.5 py-2 text-xs font-bold text-amber-200">
         {bonus?.reason === 'surprise'
-          ? `If you attack now: surprise attack. Their guard is down, so you start one point up. Your attack ${myAttack} meets their halved defense ${defense}.`
+          ? `If you attack now: surprise attack. Their guard is down, so you start one point up. Your attack ${myAttack} meets their defense ${defense}.`
           : bonus?.reason === 'war-footing'
             ? `If you attack now: they are war ready and their defense ${defense} holds your attack ${myAttack}, so they start one point up.`
             : `If you attack now: even fight. Your attack ${myAttack} beats their defense ${defense}, so no one starts ahead.`}
       </div>
       <p className="mt-1.5 text-[10px] leading-snug text-white/55">
-        Attack is 5, plus 3 per tower, 4 per castle, 1 per market. Defense is 5, plus 2 per cottage, 2 per bakery, 1 per market, 3 per tower, 5 per castle, halved when at peace.
+        Attack grows with level and duel wins. Defense grows with level, towers, trees, and 20 more when the military is set for war.
       </p>
       <button onClick={onChallenge} disabled={!canChallenge}
         className="mt-2 w-full rounded-2xl bg-[#c0392b] py-2 text-sm font-black text-white active:scale-95 disabled:opacity-40">
@@ -388,17 +433,17 @@ export function RivalsPanel({ room, you, send }: { room: RoomPublic; you: Player
   return (
     <div className="rounded-3xl border-2 border-white/20 bg-white/10 p-3 text-white backdrop-blur-sm">
       <h3 className="text-sm font-black uppercase tracking-wide text-amber-300">Rivals and allies</h3>
-      {/* Your own military stance. War ready fights at full strength; at
-          peace your defense is halved if someone surprises you. */}
+      {/* Your own military stance. War ready adds 20 defense; at peace your
+          guard is down and a surprise attack starts one point up on you. */}
       <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl bg-black/25 px-3 py-2 text-sm">
         <span className="font-bold">
-          Your military: {you.warReady ? '🛡️ War Ready' : '😴 At Peace'}
-          <span className="ml-2 text-xs text-white/70">Attack {attackStrength(you.buildings)} · Defense {effectiveDefense(you.buildings, you.warReady)}</span>
+          Your military: {you.militaryReady ? '🛡️ War Ready' : '😴 At Peace'}
+          <span className="ml-2 text-xs text-white/70">Attack {you.attack} · Defense {you.defense}</span>
         </span>
         <button
-          onClick={() => send({ type: 'set-war-ready', ready: !you.warReady })}
-          className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-black active:scale-95 ${you.warReady ? 'bg-white/15 text-white' : 'bg-emerald-600 text-white'}`}>
-          {you.warReady ? 'Stand down' : 'Set for war'}
+          onClick={() => send({ type: 'set-military-ready', ready: !you.militaryReady })}
+          className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-black active:scale-95 ${you.militaryReady ? 'bg-white/15 text-white' : 'bg-emerald-600 text-white'}`}>
+          {you.militaryReady ? 'Stand down' : 'Set for war'}
         </button>
       </div>
       {ally && (

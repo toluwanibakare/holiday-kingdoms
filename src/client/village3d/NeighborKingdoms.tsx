@@ -31,6 +31,7 @@ export const SHOWCASE_NEIGHBORS: PlayerPublic[] = [
     buildingPoints: 70,
     kingdomPoints: 195,
     duelWins: 2,
+    level: 3, xp: 260, xpToNext: 190, attack: 24, defense: 26, strength: 50, militaryReady: true,
     powers: [],
     allyId: 'preview',
     frozenUntilRound: 0,
@@ -39,8 +40,6 @@ export const SHOWCASE_NEIGHBORS: PlayerPublic[] = [
     roundScore: 0,
     roundDone: false,
     giftedThisRound: false,
-    warReady: true,
-    level: 1,
   },
   {
     id: 'demo-rival-1',
@@ -59,6 +58,7 @@ export const SHOWCASE_NEIGHBORS: PlayerPublic[] = [
     buildingPoints: 65,
     kingdomPoints: 165,
     duelWins: 1,
+    level: 2, xp: 120, xpToNext: 130, attack: 17, defense: 37, strength: 54, militaryReady: false,
     powers: [],
     allyId: null,
     frozenUntilRound: 0,
@@ -67,8 +67,6 @@ export const SHOWCASE_NEIGHBORS: PlayerPublic[] = [
     roundScore: 0,
     roundDone: false,
     giftedThisRound: false,
-    warReady: false,
-    level: 1,
   },
   {
     id: 'demo-rival-2',
@@ -87,6 +85,7 @@ export const SHOWCASE_NEIGHBORS: PlayerPublic[] = [
     buildingPoints: 45,
     kingdomPoints: 185,
     duelWins: 3,
+    level: 4, xp: 500, xpToNext: 200, attack: 31, defense: 45, strength: 76, militaryReady: true,
     powers: [],
     allyId: null,
     frozenUntilRound: 0,
@@ -95,8 +94,6 @@ export const SHOWCASE_NEIGHBORS: PlayerPublic[] = [
     roundScore: 0,
     roundDone: false,
     giftedThisRound: false,
-    warReady: true,
-    level: 1,
   },
 ];
 

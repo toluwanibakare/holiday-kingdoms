@@ -89,6 +89,59 @@ export const BUILDINGS: BuildingDef[] = [
   { id: 'castle', name: 'Castle', icon: '🏰', coins: 100, bricks: 60, points: 40, desc: 'The crown jewel of your kingdom.' },
 ];
 
+// ---- Levels: a level shows how strong a kingdom is, and each new level
+// unlocks something visible. XP comes from round results, buildings bought
+// and duel wins. The server owns level and XP; the client only displays
+// what the server sends.
+export const LEVEL_XP: number[] = [0, 100, 250, 450, 700, 1000];
+export const MAX_LEVEL = LEVEL_XP.length;
+
+export function levelForXp(xp: number): number {
+  let level = 1;
+  for (let i = 1; i < LEVEL_XP.length; i++) {
+    if (xp >= LEVEL_XP[i]) level = i + 1;
+  }
+  return level;
+}
+
+export function xpToNextLevel(level: number, xp: number): number {
+  if (level >= MAX_LEVEL) return 0;
+  return Math.max(0, LEVEL_XP[level] - xp);
+}
+
+// Which level unlocks each building. The castle is the kingdom itself: it
+// is never bought, every player starts with it.
+export const BUILDING_LEVEL: Record<string, number> = {
+  cottage: 1, bakery: 2, market: 3, tower: 4,
+};
+
+export const LEVEL_BENEFITS: Record<number, string[]> = {
+  1: ['Your kingdom stands.', 'The Cottage is ready to build.'],
+  2: ['Bakery unlocked.', 'A new guard joins the patrol.', '+5 attack and +5 defense.'],
+  3: ['Market unlocked.', '+5 attack and +5 defense.'],
+  4: ['Tower unlocked.', '+5 attack and +5 defense.'],
+  5: ['Kingdom upgrade: your castle glows gold.', 'A new guard joins the patrol.', '+5 attack and +5 defense.'],
+  6: ['Holiday Monarch aura.', '+5 attack and +5 defense.'],
+};
+
+export function guardCountForLevel(level: number): number {
+  return 1 + (level >= 2 ? 1 : 0) + (level >= 5 ? 1 : 0);
+}
+
+// Shared kingdom strength. The stats panel, the HUD and the castle card all
+// read these numbers, so a kingdom's strength is always the same everywhere.
+// militaryReady is set by the military readiness work; it adds 20 defense
+// when a kingdom has set its military for war.
+export function attackFor(level: number, duelWins: number): number {
+  return 10 + (level - 1) * 5 + duelWins * 2;
+}
+export function defenseFor(level: number, towers: number, trees: number, militaryReady: boolean): number {
+  return 10 + (level - 1) * 5 + towers * 15 + trees * 1 + (militaryReady ? 20 : 0);
+}
+export function strengthFor(level: number, duelWins: number, towers: number, trees: number, militaryReady: boolean): number {
+  return attackFor(level, duelWins) + defenseFor(level, towers, trees, militaryReady);
+}
+
 export const KINGDOM_COLORS = [
   { id: 'red', name: 'Crimson', hex: '#c0392b' },
   { id: 'green', name: 'Pine', hex: '#1e7d46' },
@@ -140,6 +193,13 @@ export interface PlayerPublic {
   buildingPoints: number;
   kingdomPoints: number;
   duelWins: number;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  attack: number;
+  defense: number;
+  strength: number;
+  militaryReady: boolean;
   powers: PowerKind[];
   allyId: string | null;
   frozenUntilRound: number;
@@ -148,41 +208,14 @@ export interface PlayerPublic {
   roundScore: number;
   roundDone: boolean;
   giftedThisRound: boolean;
-  // Military stance: true when the player set their military for war.
-  // A kingdom at peace fights with its defense halved.
-  warReady: boolean;
-  // Kingdom level, placeholder for the levels system: every kingdom starts
-  // at 1 and the levels agent wires real progression in. Attack and defense
-  // are still computed from buildings only until then.
-  level: number;
 }
 
-// ---- Kingdom scouting: attack, defense and the duel edge ----
-// The formulas are shared by the server and the client, and the scouting
-// panel shows them, so the attacker always sees the same numbers the server
-// will use. Nothing is hidden.
-export function attackStrength(buildings: Record<string, number>): number {
-  return 5 + 3 * (buildings.tower || 0) + 4 * (buildings.castle || 0) + (buildings.market || 0);
-}
-
-export function defenseStrength(buildings: Record<string, number>): number {
-  return (
-    5 +
-    2 * (buildings.cottage || 0) +
-    2 * (buildings.bakery || 0) +
-    (buildings.market || 0) +
-    3 * (buildings.tower || 0) +
-    5 * (buildings.castle || 0)
-  );
-}
-
-// Defense at full strength on a war footing, halved when the kingdom is at
-// peace and its guard is down.
-export function effectiveDefense(buildings: Record<string, number>, warReady: boolean): number {
-  const full = defenseStrength(buildings);
-  return warReady ? full : Math.floor(full / 2);
-}
-
+// ---- Kingdom scouting: the duel edge ----
+// The numbers are the levels system's shared strength: the server computes
+// attack and defense for every kingdom and sends them to the client, so the
+// scouting panel shows exactly what the server will use. Nothing is hidden.
+// A kingdom that set its military for war gains +20 defense in defenseFor;
+// a kingdom at peace does not, and its attacker gets the surprise bonus.
 export type DuelBonusReason = 'surprise' | 'war-footing';
 
 export interface DuelBonus {
@@ -197,11 +230,11 @@ export interface DuelBonus {
 // attack starts one point up instead. Strength alone never decides the
 // fight: the trivia answers still decide it, the bonus only tips one point.
 export function duelBonusFor(
-  challenger: { id: string; buildings: Record<string, number> },
-  target: { id: string; buildings: Record<string, number>; warReady: boolean },
+  challenger: { id: string; attack: number },
+  target: { id: string; defense: number; militaryReady: boolean },
 ): DuelBonus | null {
-  if (!target.warReady) return { playerId: challenger.id, reason: 'surprise' };
-  if (defenseStrength(target.buildings) >= attackStrength(challenger.buildings)) {
+  if (!target.militaryReady) return { playerId: challenger.id, reason: 'surprise' };
+  if (target.defense >= challenger.attack) {
     return { playerId: target.id, reason: 'war-footing' };
   }
   return null;
@@ -321,7 +354,7 @@ export type ClientMsg =
   | { type: 'duel-accept'; duelId: string }
   | { type: 'duel-decline'; duelId: string }
   | { type: 'duel-answer'; q: number; answer: number }
-  | { type: 'set-war-ready'; ready: boolean }
+  | { type: 'set-military-ready'; ready: boolean }
   | { type: 'ally-invite'; targetId: string }
   | { type: 'ally-accept'; inviteId: string }
   | { type: 'ally-decline'; inviteId: string }
@@ -333,5 +366,6 @@ export type ClientMsg =
 export type ServerMsg =
   | { type: 'state'; room: RoomPublic | null; youId: string | null; roundPrivate: RoundPrivate }
   | { type: 'gift-bag'; bag: GiftBag }
+  | { type: 'level-up'; level: number; benefits: string[] }
   | { type: 'error'; message: string }
   | { type: 'round-result'; game: GameKind; results: { playerId: string; name: string; score: number; coins: number; bricks: number; winner: boolean }[] };
