@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { VILLAGE_PLOTS } from './layout';
 import { getVillageTextures } from './textures';
+import { BUILDING_GLB, GltfOrFallback, tierScale } from './GltfModels';
 
 interface BuildingMeshProps {
   buildingId: string;
@@ -326,6 +327,22 @@ export function BuildingPlot({ buildingId, count, selected, darkness, kingdomCol
   const plot = VILLAGE_PLOTS[buildingId];
   if (!plot) return null;
 
+  // The procedural model stays as the fallback: it renders until the Blender
+  // GLB loads, and forever if the GLB file was never copied into public/.
+  const proceduralModel =
+    buildingId === 'cottage' ? (
+      <CottageModel count={count} darkness={darkness} kingdomColor={kingdomColor} />
+    ) : buildingId === 'bakery' ? (
+      <BakeryModel count={count} darkness={darkness} />
+    ) : buildingId === 'market' ? (
+      <MarketModel count={count} darkness={darkness} kingdomColor={kingdomColor} />
+    ) : buildingId === 'tower' ? (
+      <TowerModel count={count} darkness={darkness} kingdomColor={kingdomColor} />
+    ) : (
+      <CastleModel count={count} darkness={darkness} kingdomColor={kingdomColor} />
+    );
+  const glb = BUILDING_GLB[buildingId];
+
   return (
     <group
       position={plot.position}
@@ -345,16 +362,12 @@ export function BuildingPlot({ buildingId, count, selected, darkness, kingdomCol
       <SelectionRing radius={plot.radius} selected={selected} />
       {count === 0 ? (
         <EmptyPlot radius={plot.radius} />
-      ) : buildingId === 'cottage' ? (
-        <CottageModel count={count} darkness={darkness} kingdomColor={kingdomColor} />
-      ) : buildingId === 'bakery' ? (
-        <BakeryModel count={count} darkness={darkness} />
-      ) : buildingId === 'market' ? (
-        <MarketModel count={count} darkness={darkness} kingdomColor={kingdomColor} />
-      ) : buildingId === 'tower' ? (
-        <TowerModel count={count} darkness={darkness} kingdomColor={kingdomColor} />
       ) : (
-        <CastleModel count={count} darkness={darkness} kingdomColor={kingdomColor} />
+        <GltfOrFallback
+          url={glb.url}
+          scale={glb.scale * tierScale(count)}
+          fallback={proceduralModel}
+        />
       )}
     </group>
   );

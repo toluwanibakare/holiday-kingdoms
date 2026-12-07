@@ -1,7 +1,11 @@
 // Animated 3D villagers, patrolling Castle Guards, and Santa Claus with his snowy gift sleigh.
+// The Blender GLB characters (Santa, Pip, Villager, Guard, Monarch) replace the
+// procedural figures when their files are present in public/models/characters/;
+// the procedural figures stay as the fallback so the village never breaks.
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { CHARACTER_GLB, GltfOrFallback } from './GltfModels';
 
 interface VillagerRoute {
   points: [number, number][];
@@ -10,6 +14,7 @@ interface VillagerRoute {
   coatColor: string;
   hatColor: string;
   isGuard?: boolean;
+  gltfName?: 'villager' | 'guard';
 }
 
 const ROUTES: VillagerRoute[] = [
@@ -19,6 +24,7 @@ const ROUTES: VillagerRoute[] = [
     offset: 0.0,
     coatColor: '#c0392b',
     hatColor: '#f5faff',
+    gltfName: 'villager',
   },
   {
     points: [[-4.0, -1.6], [-1.2, 0.6], [2.9, 2.8], [-1.2, 1.9]],
@@ -42,6 +48,7 @@ const ROUTES: VillagerRoute[] = [
     coatColor: '#4a5568',
     hatColor: '#cbd5e1',
     isGuard: true,
+    gltfName: 'guard',
   },
   {
     points: [[3.6, -1.4], [5.8, -1.2], [5.2, -3.8], [3.2, -3.2]],
@@ -50,29 +57,13 @@ const ROUTES: VillagerRoute[] = [
     coatColor: '#4a5568',
     hatColor: '#d4a017',
     isGuard: true,
+    gltfName: 'guard',
   },
 ];
 
-function VillagerActor({ route }: { route: VillagerRoute }) {
-  const ref = useRef<THREE.Group>(null);
-  const curve = useMemo(
-    () => new THREE.CatmullRomCurve3(route.points.map(([x, z]) => new THREE.Vector3(x, 0.06, z)), true),
-    [route.points]
-  );
-
-  useFrame(({ clock }) => {
-    const g = ref.current;
-    if (!g) return;
-    const t = (clock.getElapsedTime() * route.speed * 0.18 + route.offset) % 1;
-    const pos = curve.getPointAt(t);
-    const next = curve.getPointAt((t + 0.01) % 1);
-    const bob = Math.abs(Math.sin(clock.getElapsedTime() * 8 + route.offset * 10)) * 0.07;
-    g.position.set(pos.x, pos.y + bob, pos.z);
-    g.lookAt(next.x, pos.y + bob, next.z);
-  });
-
+function ProceduralFigure({ route }: { route: VillagerRoute }) {
   return (
-    <group ref={ref}>
+    <group>
       <mesh position={[0, 0.26, 0]} castShadow>
         <coneGeometry args={[0.17, 0.44, 8]} />
         <meshStandardMaterial color={route.coatColor} roughness={route.isGuard ? 0.35 : 0.65} metalness={route.isGuard ? 0.4 : 0} />
@@ -103,6 +94,72 @@ function VillagerActor({ route }: { route: VillagerRoute }) {
           <meshStandardMaterial color="#ffffff" />
         </mesh>
       )}
+    </group>
+  );
+}
+
+function VillagerActor({ route }: { route: VillagerRoute }) {
+  const ref = useRef<THREE.Group>(null);
+  const curve = useMemo(
+    () => new THREE.CatmullRomCurve3(route.points.map(([x, z]) => new THREE.Vector3(x, 0.06, z)), true),
+    [route.points]
+  );
+
+  useFrame(({ clock }) => {
+    const g = ref.current;
+    if (!g) return;
+    const t = (clock.getElapsedTime() * route.speed * 0.18 + route.offset) % 1;
+    const pos = curve.getPointAt(t);
+    const next = curve.getPointAt((t + 0.01) % 1);
+    const bob = Math.abs(Math.sin(clock.getElapsedTime() * 8 + route.offset * 10)) * 0.07;
+    g.position.set(pos.x, pos.y + bob, pos.z);
+    g.lookAt(next.x, pos.y + bob, next.z);
+  });
+
+  return (
+    <group ref={ref}>
+      {route.gltfName ? (
+        <GltfOrFallback
+          url={CHARACTER_GLB[route.gltfName].url}
+          scale={CHARACTER_GLB[route.gltfName].scale}
+          fallback={<ProceduralFigure route={route} />}
+        />
+      ) : (
+        <ProceduralFigure route={route} />
+      )}
+    </group>
+  );
+}
+
+function ProceduralSanta() {
+  return (
+    <group>
+      <mesh position={[0, 0.36, 0]} castShadow>
+        <coneGeometry args={[0.28, 0.65, 10]} />
+        <meshStandardMaterial color="#c0392b" roughness={0.65} />
+      </mesh>
+      <mesh position={[0, 0.22, 0]}>
+        <cylinderGeometry args={[0.23, 0.24, 0.08, 10]} />
+        <meshStandardMaterial color="#1e293b" />
+      </mesh>
+      {/* White beard + face */}
+      <mesh position={[0, 0.74, 0]} castShadow>
+        <sphereGeometry args={[0.17, 10, 10]} />
+        <meshStandardMaterial color="#fbd7bd" />
+      </mesh>
+      <mesh position={[0, 0.65, 0.12]}>
+        <sphereGeometry args={[0.13, 8, 8]} />
+        <meshStandardMaterial color="#ffffff" />
+      </mesh>
+      {/* Santa hat */}
+      <mesh position={[0, 0.92, 0]} castShadow>
+        <coneGeometry args={[0.18, 0.3, 10]} />
+        <meshStandardMaterial color="#c0392b" />
+      </mesh>
+      <mesh position={[0, 1.08, 0]}>
+        <sphereGeometry args={[0.06, 8, 8]} />
+        <meshStandardMaterial color="#ffffff" />
+      </mesh>
     </group>
   );
 }
@@ -146,32 +203,53 @@ function SantaAndSleigh() {
 
       {/* Santa Claus waving at the plaza */}
       <group ref={santaRef} position={[0.35, 0.05, 0.2]}>
-        <mesh position={[0, 0.36, 0]} castShadow>
-          <coneGeometry args={[0.28, 0.65, 10]} />
-          <meshStandardMaterial color="#c0392b" roughness={0.65} />
-        </mesh>
-        <mesh position={[0, 0.22, 0]}>
-          <cylinderGeometry args={[0.23, 0.24, 0.08, 10]} />
-          <meshStandardMaterial color="#1e293b" />
-        </mesh>
-        {/* White beard + face */}
-        <mesh position={[0, 0.74, 0]} castShadow>
-          <sphereGeometry args={[0.17, 10, 10]} />
-          <meshStandardMaterial color="#fbd7bd" />
-        </mesh>
-        <mesh position={[0, 0.65, 0.12]}>
-          <sphereGeometry args={[0.13, 8, 8]} />
-          <meshStandardMaterial color="#ffffff" />
-        </mesh>
-        {/* Santa hat */}
-        <mesh position={[0, 0.92, 0]} castShadow>
-          <coneGeometry args={[0.18, 0.3, 10]} />
-          <meshStandardMaterial color="#c0392b" />
-        </mesh>
-        <mesh position={[0, 1.08, 0]}>
-          <sphereGeometry args={[0.06, 8, 8]} />
-          <meshStandardMaterial color="#ffffff" />
-        </mesh>
+        <GltfOrFallback
+          url={CHARACTER_GLB.santa.url}
+          scale={CHARACTER_GLB.santa.scale}
+          fallback={<ProceduralSanta />}
+        />
+      </group>
+    </group>
+  );
+}
+
+// Pip the Builder by the bakery, and the Holiday Monarch before the castle.
+function StaticCharacters() {
+  return (
+    <group>
+      <group position={[-3.8, 0.04, -1.6]} rotation={[0, 1.17, 0]}>
+        <GltfOrFallback
+          url={CHARACTER_GLB.pip.url}
+          scale={CHARACTER_GLB.pip.scale}
+          fallback={
+            <ProceduralFigure
+              route={{
+                points: [[0, 0]],
+                speed: 0,
+                offset: 0,
+                coatColor: '#b8a88a',
+                hatColor: '#5d4037',
+              }}
+            />
+          }
+        />
+      </group>
+      <group position={[0, 0.04, -3.4]} rotation={[0, 0, 0]}>
+        <GltfOrFallback
+          url={CHARACTER_GLB.monarch.url}
+          scale={CHARACTER_GLB.monarch.scale}
+          fallback={
+            <ProceduralFigure
+              route={{
+                points: [[0, 0]],
+                speed: 0,
+                offset: 0,
+                coatColor: '#1e2a5e',
+                hatColor: '#d4a017',
+              }}
+            />
+          }
+        />
       </group>
     </group>
   );
@@ -184,6 +262,7 @@ export function Villagers() {
         <VillagerActor key={i} route={r} />
       ))}
       <SantaAndSleigh />
+      <StaticCharacters />
     </group>
   );
 }
