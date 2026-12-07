@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ClientMsg, GiftBag, PlayerPublic, PowerKind, RoomPublic } from '../shared/types';
 import { BUILDINGS, POWER_DESCS, POWER_ICONS, POWER_NAMES } from '../shared/types';
 import { playSfx, useAudio } from './audio';
+import { CoinCounter, CoinFlyBurst, SparkleBurst } from './effects';
 import { useNow } from './ws';
 
 // ---- Sound on/off toggle. Melody loops in the background, user can mute it. ----
@@ -22,8 +23,9 @@ export function SoundToggle({ className = '' }: { className?: string }) {
   );
 }
 
-// ---- Lightweight canvas snowfall. About 60 flakes, cheap on phones. ----
-export function Snowfall({ density = 60 }: { density?: number }) {
+// ---- Lightweight canvas snowfall. About 60 flakes, cheap on phones.
+// Wind (0 to 1) blows the flakes sideways with gusts; it picks up at night. ----
+export function Snowfall({ density = 60, wind = 0 }: { density?: number; wind?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -51,9 +53,11 @@ export function Snowfall({ density = 60 }: { density?: number }) {
       ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = 'rgba(255,255,255,0.9)';
       const t = Date.now() / 1000;
+      // Wind gusts rise and fall slowly, so the snow drifts in waves.
+      const gust = wind * (0.5 + 0.5 * Math.sin(t * 0.35));
       for (const f of flakes) {
         f.y += f.speed;
-        f.x += f.drift + Math.sin(t + f.phase) * 0.0002;
+        f.x += f.drift + gust * 0.0011 + Math.sin(t + f.phase) * (0.0002 + wind * 0.0005);
         if (f.y > 1.05) { f.y = -0.05; f.x = Math.random(); }
         if (f.x > 1.05) f.x = -0.05;
         if (f.x < -0.05) f.x = 1.05;
@@ -68,7 +72,7 @@ export function Snowfall({ density = 60 }: { density?: number }) {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
     };
-  }, [density]);
+  }, [density, wind]);
   return <canvas ref={ref} className="pointer-events-none fixed inset-0 h-full w-full" aria-hidden="true" />;
 }
 
@@ -90,9 +94,9 @@ export function Stars({ darkness }: { darkness: number }) {
   );
 }
 
-export function Confetti() {
+export function Confetti({ count = 36 }: { count?: number }) {
   const colors = ['#d4a017', '#c0392b', '#1e7d46', '#ffffff', '#2e6fb0'];
-  const pieces = useRef(Array.from({ length: 36 }, (_, i) => ({
+  const pieces = useRef(Array.from({ length: count }, (_, i) => ({
     left: (i * 29.3) % 100,
     delay: (i % 12) * 0.35,
     dur: 3 + (i % 5) * 0.7,
@@ -131,12 +135,24 @@ export function GiftBagModal({ bag, onClose }: { bag: GiftBag; onClose: () => vo
   const what = lines.length > 0 ? lines.join(' and ') : 'a little holiday cheer';
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="animate-fade-in-up w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl">
-        <div className="animate-bag-pop text-7xl">{opened ? '🎁' : '🎅'}</div>
+      <div className="animate-fade-in-up relative w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl">
+        <div className="animate-bag-pop relative text-7xl">
+          {opened ? '🎁' : '🎅'}
+          {opened && (bag.coins > 0 || bag.bricks > 0) && (
+            <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+              <CoinFlyBurst coins={bag.coins} bricks={bag.bricks} />
+            </span>
+          )}
+          {opened && <SparkleBurst count={8} />}
+        </div>
         <h2 className="mt-2 text-2xl font-black text-[#0b3d2e]">Santa brought a gift bag</h2>
         <p className="mt-1 text-sm text-[#5b6b62]">{bag.reason}</p>
         {!opened ? (
-          <button onClick={() => { setOpened(true); playSfx('gift'); }}
+          <button onClick={() => {
+            setOpened(true);
+            playSfx('gift');
+            if (bag.coins > 0) playSfx('coin');
+          }}
             className="mt-5 w-full rounded-2xl bg-[#c0392b] py-3 text-lg font-bold text-white shadow-lg active:scale-95">
             Open the bag
           </button>
@@ -184,20 +200,21 @@ export function KingdomCard({ player, isYou, darkness, onUsePower, freezeMode, o
           </div>
         </div>
         <div className="text-right text-sm font-bold leading-tight">
-          <div>🪙 {player.coins}</div>
+          <div><CoinCounter value={player.coins} /></div>
           <div>🧱 {player.bricks}</div>
         </div>
       </div>
 
-      {/* Little kingdom skyline: one window per building, lit up at night. */}
+      {/* Little kingdom skyline: one window per building, lit up at night.
+          The chip re-pops (keyed on its count) when a new building lands. */}
       <div className="mt-2 flex flex-wrap gap-1">
         {BUILDINGS.map((b) => {
           const count = player.buildings[b.id] || 0;
           if (count === 0) return null;
           return (
-            <span key={b.id} title={`${b.name} x${count}`} className="flex items-center gap-0.5 rounded-full bg-black/25 px-2 py-0.5 text-xs">
+            <span key={`${b.id}-${count}`} title={`${b.name} x${count}`} className="animate-build-pop flex items-center gap-0.5 rounded-full bg-black/25 px-2 py-0.5 text-xs">
               {b.icon} x{count}
-              {windowGlow && <span className="ml-0.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-300" />}
+              <span className={`ml-0.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-300 transition-opacity duration-1000 ${windowGlow ? 'opacity-100' : 'opacity-0'}`} />
             </span>
           );
         })}
@@ -231,18 +248,39 @@ export function KingdomCard({ player, isYou, darkness, onUsePower, freezeMode, o
 }
 
 // ---- Live leaderboard ----
+// Players arrive pre-sorted by kingdom points. When a row moves up or down
+// the list it slides into its new spot with a gold (up) or red (down) flash.
 export function Leaderboard({ players, youId }: { players: PlayerPublic[]; youId: string | null }) {
+  const prevOrder = useRef<Record<string, number>>({});
+  const [moves, setMoves] = useState<Record<string, 'up' | 'down'>>({});
+  useEffect(() => {
+    const next: Record<string, 'up' | 'down'> = {};
+    players.forEach((p, i) => {
+      const prev = prevOrder.current[p.id];
+      if (prev !== undefined && prev !== i) next[p.id] = i < prev ? 'up' : 'down';
+    });
+    prevOrder.current = Object.fromEntries(players.map((p, i) => [p.id, i]));
+    if (Object.keys(next).length > 0) {
+      setMoves(next);
+      const t = setTimeout(() => setMoves({}), 1200);
+      return () => clearTimeout(t);
+    }
+  }, [players]);
   return (
     <div className="rounded-3xl border-2 border-white/20 bg-white/10 p-3 text-white backdrop-blur-sm">
       <h3 className="text-sm font-black uppercase tracking-wide text-amber-300">Leaderboard</h3>
       <ol className="mt-2 space-y-1">
         {players.map((p, i) => (
-          <li key={p.id} className={`flex items-center gap-2 rounded-2xl px-2 py-1 ${p.id === youId ? 'bg-amber-400/25' : 'bg-black/15'}`}>
+          <li key={p.id} className={`flex items-center gap-2 rounded-2xl px-2 py-1 ${
+            moves[p.id] === 'up' ? 'animate-rank-up' : moves[p.id] === 'down' ? 'animate-rank-down' : ''
+          } ${p.id === youId ? 'bg-amber-400/25' : 'bg-black/15'}`}>
             <span className="w-5 text-center font-black">{i + 1}</span>
             <span className="flex h-7 w-7 items-center justify-center rounded-xl text-lg" style={{ background: p.color }}>{p.emblem}</span>
             <span className="min-w-0 flex-1 truncate text-sm font-bold">
               {p.name} {p.allyId && '🤝'}
             </span>
+            {moves[p.id] === 'up' && <span className="text-xs font-black text-emerald-300" title="Moved up">▲</span>}
+            {moves[p.id] === 'down' && <span className="text-xs font-black text-red-300" title="Moved down">▼</span>}
             <span className="text-sm font-black">{p.kingdomPoints}</span>
           </li>
         ))}
@@ -361,7 +399,8 @@ export function DuelOverlay({ room, you, send }: { room: RoomPublic; you: Player
     const challenger = room.players.find((p) => p.id === pending.challengerId);
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-        <div className="animate-fade-in-up w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl">
+        <div className="animate-duel-flash pointer-events-none absolute inset-0 bg-red-500/40" aria-hidden="true" />
+        <div className="animate-duel-shake w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl">
           <div className="text-6xl">⚔️</div>
           <h2 className="mt-2 text-2xl font-black text-[#0b3d2e]">{challenger?.name} challenged you to a duel</h2>
           <p className="mt-1 text-sm text-[#5b6b62]">Three quick trivia questions. The winner steals coins from the loser.</p>
@@ -393,7 +432,11 @@ export function DuelOverlay({ room, you, send }: { room: RoomPublic; you: Player
     const won = duel.winnerId === you.id;
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-        <div className="animate-fade-in-up w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl">
+        {!won && <div className="animate-duel-flash pointer-events-none absolute inset-0 bg-red-500/40" aria-hidden="true" />}
+        <div className={`relative w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl ${
+          won ? 'animate-winner-zoom' : 'animate-duel-shake'
+        }`}>
+          {won && <SparkleBurst count={10} />}
           <div className="text-6xl">{won ? '🏆' : '💔'}</div>
           <h2 className="mt-2 text-2xl font-black text-[#0b3d2e]">{won ? 'You won the duel!' : 'You lost the duel'}</h2>
           <p className="mt-1 text-sm text-[#5b6b62]">
@@ -415,7 +458,7 @@ function DuelPlay({ duel, youId, send }: { duel: NonNullable<RoomPublic['duel']>
   if (!q) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="animate-fade-in-up w-full max-w-md rounded-3xl bg-[#fdf8ec] p-5 shadow-2xl">
+      <div className="animate-duel-shake w-full max-w-md rounded-3xl bg-[#fdf8ec] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-black text-[#0b3d2e]">⚔️ Duel, question {duel.questionIndex + 1} of 3</h2>
           <span className="rounded-full bg-[#0b3d2e] px-3 py-1 text-sm font-bold text-white">{left}s</span>

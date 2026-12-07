@@ -5,6 +5,7 @@ import { BUILDINGS, GAME_NAMES, GAME_PAYS, KINGDOM_COLORS, KINGDOM_EMBLEMS, POWE
 import type { GameSocket } from './ws';
 import { playSfx } from './audio';
 import { Countdown, SoundToggle } from './ui';
+import { SparkleBurst } from './effects';
 import { EarnGame } from './games';
 import { DuelOverlay, KingdomCard, Leaderboard, RivalsPanel } from './ui';
 import { VillageScene } from './village3d/VillageScene';
@@ -297,6 +298,13 @@ export function BuildScreen({ sock }: { sock: GameSocket }) {
   const [visitingId, setVisitingId] = useState<string | null>(null);
   const [visitNotice, setVisitNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<'build' | 'powers'>('build');
+  // The card that was just bought pops with a sparkle burst.
+  const [justBought, setJustBought] = useState<string | null>(null);
+  const buy = (id: string) => {
+    send({ type: 'buy', building: id });
+    setJustBought(id);
+    setTimeout(() => setJustBought((cur) => (cur === id ? null : cur)), 900);
+  };
   const scrollToRivals = () => {
     document.getElementById('rivals-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
@@ -402,7 +410,8 @@ export function BuildScreen({ sock }: { sock: GameSocket }) {
               const afford = you.coins >= b.coins && you.bricks >= b.bricks;
               const owned = you.buildings[b.id] || 0;
               return (
-                <div key={b.id} className="rounded-3xl border-2 border-[#d4a017]/50 bg-black/30 p-3 text-white shadow-[0_4px_0_rgba(0,0,0,0.35)] backdrop-blur-sm">
+                <div key={b.id} className={`relative rounded-3xl border-2 border-[#d4a017]/50 bg-black/30 p-3 text-white shadow-[0_4px_0_rgba(0,0,0,0.35)] backdrop-blur-sm ${justBought === b.id ? 'animate-build-pop' : ''}`}>
+                  {justBought === b.id && <SparkleBurst count={8} />}
                   <div className="flex items-center gap-2">
                     <span className="text-3xl">{b.icon}</span>
                     <div>
@@ -412,7 +421,7 @@ export function BuildScreen({ sock }: { sock: GameSocket }) {
                   </div>
                   <p className="mt-1 text-xs text-white/80">{b.desc}</p>
                   <button disabled={!afford}
-                    onClick={() => send({ type: 'buy', building: b.id })}
+                    onClick={() => buy(b.id)}
                     className={`mt-2 ${BTN_GOLD}`}>
                     Buy · 🪙 {b.coins} 🧱 {b.bricks}
                   </button>
@@ -485,7 +494,8 @@ export function EndScreen({ sock }: { sock: GameSocket }) {
       <h1 className="mt-2 text-3xl font-black text-white drop-shadow">Holiday Monarch</h1>
       {winner && (
         <div className="mt-3 space-y-3">
-          <div className="rounded-3xl border-2 border-[#d4a017] bg-amber-400/25 p-5 text-white shadow-[0_6px_0_rgba(0,0,0,0.35)]">
+          <div className="animate-winner-zoom relative rounded-3xl border-2 border-[#d4a017] bg-amber-400/25 p-5 text-white shadow-[0_6px_0_rgba(0,0,0,0.35)]">
+            <SparkleBurst count={10} />
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border-2 border-[#d4a017] text-4xl shadow" style={{ background: winner.color }}>
               {winner.emblem}
             </div>

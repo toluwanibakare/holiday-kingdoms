@@ -9,6 +9,7 @@ import { BUILDINGS } from '../../shared/types';
 import { playSfx } from '../audio';
 import { Terrain } from './Terrain';
 import { BuildingPlot } from './Buildings3D';
+import { CoinCounter } from '../effects';
 import { PLOT_ORDER, getBuildingDef, lerpNumber, mixHex } from './layout';
 import { useDeviceView } from './orientation';
 import type { CameraPreset } from './orientation';
@@ -70,10 +71,58 @@ export function VillageScene({
   const [autoRotate, setAutoRotate] = useState<boolean>(mode === 'landing');
   const effectiveNeighbors = neighbors ?? (mode === 'landing' ? SHOWCASE_NEIGHBORS : []);
 
-  const skyHex = useMemo(() => mixHex('#72b7df', '#09142e', darkness), [darkness]);
-  const ambientIntensity = lerpNumber(0.95, 0.42, darkness);
-  const sunIntensity = lerpNumber(1.65, 0.62, darkness);
-  const sunColor = useMemo(() => mixHex('#fff5e0', '#8fb6ff', darkness), [darkness]);
+  // Ease the 3D sky and lights toward the target darkness instead of jumping
+  // a full round at a time, so the day to night shift reads as a transition.
+  const smoothRef = useRef(darkness);
+  const [smoothDark, setSmoothDark] = useState(darkness);
+  useEffect(() => {
+    let raf = 0;
+    const step = () => {
+      const cur = smoothRef.current;
+      const next = cur + (darkness - cur) * 0.1;
+      if (Math.abs(darkness - next) < 0.004) {
+        smoothRef.current = darkness;
+        setSmoothDark(darkness);
+        return;
+      }
+      smoothRef.current = next;
+      setSmoothDark(next);
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [darkness]);
+  const dark = smoothDark;
+
+  // Track which building just grew, so its 3D plot pops with a sparkle burst.
+  // The first render only records the counts, so buildings the player
+  // already owns do not pop when the scene first loads.
+  const prevCounts = useRef<Record<string, number>>({});
+  const countsSeen = useRef(false);
+  const [justBuilt, setJustBuilt] = useState<{ id: string; key: number } | null>(null);
+  useEffect(() => {
+    const counts = player.buildings;
+    if (!countsSeen.current) {
+      countsSeen.current = true;
+      prevCounts.current = { ...counts };
+      return;
+    }
+    let grown: string | null = null;
+    for (const id of Object.keys(counts)) {
+      if ((counts[id] || 0) > (prevCounts.current[id] || 0)) grown = id;
+    }
+    prevCounts.current = { ...counts };
+    if (grown) {
+      setJustBuilt({ id: grown, key: Date.now() });
+      const t = setTimeout(() => setJustBuilt(null), 1000);
+      return () => clearTimeout(t);
+    }
+  }, [player.buildings]);
+
+  const skyHex = useMemo(() => mixHex('#72b7df', '#09142e', dark), [dark]);
+  const ambientIntensity = lerpNumber(0.95, 0.42, dark);
+  const sunIntensity = lerpNumber(1.65, 0.62, dark);
+  const sunColor = useMemo(() => mixHex('#fff5e0', '#8fb6ff', dark), [dark]);
 
   const selectedDef = getBuildingDef(selectedId);
   const selectedOwned = player.buildings[selectedId] || 0;
@@ -116,7 +165,7 @@ export function VillageScene({
 
           <div className="pointer-events-auto flex items-center gap-1.5">
             <span className="rounded-xl border border-amber-300/40 bg-[#1a2232]/85 px-2.5 py-1 text-xs font-black text-amber-300 backdrop-blur-sm">
-              🪙 {player.coins}
+              <CoinCounter value={player.coins} size={14} />
             </span>
             <span className="rounded-xl border border-stone-300/30 bg-[#1a2232]/85 px-2.5 py-1 text-xs font-black text-stone-200 backdrop-blur-sm">
               🧱 {player.bricks}
@@ -146,7 +195,7 @@ export function VillageScene({
           <fog attach="fog" args={[skyHex, 26, 56]} />
 
           <ambientLight intensity={ambientIntensity} color="#d9ebff" />
-          <hemisphereLight args={['#dff2ff', '#3a4a5e', lerpNumber(0.65, 0.3, darkness)]} />
+          <hemisphereLight args={['#dff2ff', '#3a4a5e', lerpNumber(0.65, 0.3, dark)]} />
           <directionalLight
             position={[13, 19, 11]}
             intensity={sunIntensity}
@@ -162,17 +211,17 @@ export function VillageScene({
             shadow-camera-bottom={-15}
           />
 
-          {darkness > 0.2 && (
+          {dark > 0.2 && (
             <ThreeStars radius={40} depth={12} count={520} factor={2.6} saturation={0.25} fade />
           )}
 
-          <Terrain darkness={darkness} />
+          <Terrain darkness={dark} />
 
           {effectiveNeighbors.length > 0 && (
             <NeighborKingdoms
               neighbors={effectiveNeighbors}
               allyId={player.allyId}
-              darkness={darkness}
+              darkness={dark}
               onSelectNeighbor={onSelectNeighbor}
             />
           )}
@@ -183,8 +232,10 @@ export function VillageScene({
               buildingId={id}
               count={player.buildings[id] || 0}
               selected={selectedId === id}
-              darkness={darkness}
+              darkness={dark}
               kingdomColor={player.color}
+              justBuilt={justBuilt?.id === id}
+              justBuiltKey={justBuilt?.key ?? 0}
               onSelect={(picked) => {
                 playSfx('click');
                 setAutoRotate(false);
