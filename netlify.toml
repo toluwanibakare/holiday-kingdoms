@@ -1,5 +1,16 @@
 [build]
   publish = "dist"
+  command = "npm run build"
 
 [build.environment]
   NODE_VERSION = "24"
+
+# Netlify Server config. Rooms live in the server instance's memory, so the
+# game must run on exactly one instance: if two players in the same room land
+# on different instances, they would be in different rooms. max = 1 pins that.
+# Region fra (Frankfurt) is the closest region to the players in Nigeria.
+[server]
+  region = "fra"
+
+[server.scale]
+  max = 1
