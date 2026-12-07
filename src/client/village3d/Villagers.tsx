@@ -494,10 +494,17 @@ function ActivityCharacters() {
   );
 }
 
-export function Villagers({ isNight = false }: { isNight?: boolean }) {
+export function Villagers({ isNight = false, guardCount = 3 }: { isNight?: boolean; guardCount?: number }) {
+  // Civilians always stroll. Guards patrol only up to the level's guard
+  // count, so a new guard visibly joins the patrol when the kingdom levels up.
+  const guardRoutes = ROUTES.filter((r) => r.isGuard);
+  const shownRoutes = [
+    ...ROUTES.filter((r) => !r.isGuard),
+    ...guardRoutes.slice(0, Math.max(0, Math.min(guardRoutes.length, guardCount))),
+  ];
   return (
     <group>
-      {ROUTES.map((r, i) => (
+      {shownRoutes.map((r, i) => (
         <VillagerActor key={i} route={r} isNight={isNight} />
       ))}
       <SantaAndSleigh />

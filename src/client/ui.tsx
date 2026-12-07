@@ -175,6 +175,33 @@ export function GiftBagModal({ bag, onClose }: { bag: GiftBag; onClose: () => vo
   );
 }
 
+// ---- Level up modal: a new level, its benefits, and a celebration ----
+export function LevelUpModal({ levelUp, onClose }: { levelUp: { level: number; benefits: string[] }; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/60 p-4">
+      <div className="animate-fade-in-up relative w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl">
+        <div className="animate-bag-pop relative text-7xl">
+          👑
+          <SparkleBurst count={10} />
+        </div>
+        <h2 className="mt-2 text-2xl font-black text-[#0b3d2e]">Level {levelUp.level} reached!</h2>
+        <p className="mt-1 text-sm text-[#5b6b62]">Your kingdom grows stronger.</p>
+        <ul className="mt-4 space-y-1.5 text-left">
+          {levelUp.benefits.map((b) => (
+            <li key={b} className="rounded-2xl bg-[#d4a017]/20 px-3 py-2 text-sm font-semibold text-[#7a5b00]">
+              ✨ {b}
+            </li>
+          ))}
+        </ul>
+        <button onClick={onClose}
+          className="mt-5 w-full rounded-2xl bg-[#0b3d2e] py-3 text-lg font-bold text-white shadow-lg active:scale-95">
+          Keep building
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ---- Kingdom card ----
 export function KingdomCard({ player, isYou, darkness, onUsePower, freezeMode, onFreezePick }:
   {
@@ -197,6 +224,22 @@ export function KingdomCard({ player, isYou, darkness, onUsePower, freezeMode, o
             {player.kingdomPoints} kingdom points
             {player.allyId && <span className="ml-1 rounded-full bg-pink-500/60 px-1.5 py-0.5 text-[10px]">🤝 allied</span>}
             {player.frozenUntilRound > 0 && <span className="ml-1 rounded-full bg-sky-500/60 px-1.5 py-0.5 text-[10px]">❄️ frozen</span>}
+          </div>
+          {/* Level, XP and kingdom strength: the level shows how strong the kingdom is. */}
+          <div className="mt-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold">
+              <span className="text-amber-300">⭐ Level {player.level}</span>
+              <span className="text-white/80">⚔️ {player.attack} 🛡️ {player.defense} · Strength {player.strength}</span>
+            </div>
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/40">
+              <div
+                className="h-full rounded-full bg-amber-400 transition-all duration-500"
+                style={{ width: `${player.xpToNext > 0 ? Math.min(100, (player.xp / (player.xp + player.xpToNext)) * 100) : 100}%` }}
+              />
+            </div>
+            <div className="mt-0.5 text-[10px] font-bold text-white/60">
+              {player.xpToNext > 0 ? `${player.xpToNext} XP to level ${player.level + 1}` : 'Max level reached'}
+            </div>
           </div>
         </div>
         <div className="text-right text-sm font-bold leading-tight">
@@ -279,6 +322,7 @@ export function Leaderboard({ players, youId }: { players: PlayerPublic[]; youId
             <span className="min-w-0 flex-1 truncate text-sm font-bold">
               {p.name} {p.allyId && '🤝'}
             </span>
+            <span className="rounded-full bg-black/25 px-1.5 py-0.5 text-[10px] font-black text-amber-200">Lv {p.level}</span>
             {moves[p.id] === 'up' && <span className="text-xs font-black text-emerald-300" title="Moved up">▲</span>}
             {moves[p.id] === 'down' && <span className="text-xs font-black text-red-300" title="Moved down">▼</span>}
             <span className="text-sm font-black">{p.kingdomPoints}</span>

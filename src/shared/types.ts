@@ -89,6 +89,59 @@ export const BUILDINGS: BuildingDef[] = [
   { id: 'castle', name: 'Castle', icon: '🏰', coins: 100, bricks: 60, points: 40, desc: 'The crown jewel of your kingdom.' },
 ];
 
+// ---- Levels: a level shows how strong a kingdom is, and each new level
+// unlocks something visible. XP comes from round results, buildings bought
+// and duel wins. The server owns level and XP; the client only displays
+// what the server sends.
+export const LEVEL_XP: number[] = [0, 100, 250, 450, 700, 1000];
+export const MAX_LEVEL = LEVEL_XP.length;
+
+export function levelForXp(xp: number): number {
+  let level = 1;
+  for (let i = 1; i < LEVEL_XP.length; i++) {
+    if (xp >= LEVEL_XP[i]) level = i + 1;
+  }
+  return level;
+}
+
+export function xpToNextLevel(level: number, xp: number): number {
+  if (level >= MAX_LEVEL) return 0;
+  return Math.max(0, LEVEL_XP[level] - xp);
+}
+
+// Which level unlocks each building. The castle is the kingdom itself: it
+// is never bought, every player starts with it.
+export const BUILDING_LEVEL: Record<string, number> = {
+  cottage: 1, bakery: 2, market: 3, tower: 4,
+};
+
+export const LEVEL_BENEFITS: Record<number, string[]> = {
+  1: ['Your kingdom stands.', 'The Cottage is ready to build.'],
+  2: ['Bakery unlocked.', 'A new guard joins the patrol.', '+5 attack and +5 defense.'],
+  3: ['Market unlocked.', '+5 attack and +5 defense.'],
+  4: ['Tower unlocked.', '+5 attack and +5 defense.'],
+  5: ['Kingdom upgrade: your castle glows gold.', 'A new guard joins the patrol.', '+5 attack and +5 defense.'],
+  6: ['Holiday Monarch aura.', '+5 attack and +5 defense.'],
+};
+
+export function guardCountForLevel(level: number): number {
+  return 1 + (level >= 2 ? 1 : 0) + (level >= 5 ? 1 : 0);
+}
+
+// Shared kingdom strength. The stats panel, the HUD and the castle card all
+// read these numbers, so a kingdom's strength is always the same everywhere.
+// militaryReady is set by the military readiness work; it adds 20 defense
+// when a kingdom has set its military for war.
+export function attackFor(level: number, duelWins: number): number {
+  return 10 + (level - 1) * 5 + duelWins * 2;
+}
+export function defenseFor(level: number, towers: number, trees: number, militaryReady: boolean): number {
+  return 10 + (level - 1) * 5 + towers * 15 + trees * 1 + (militaryReady ? 20 : 0);
+}
+export function strengthFor(level: number, duelWins: number, towers: number, trees: number, militaryReady: boolean): number {
+  return attackFor(level, duelWins) + defenseFor(level, towers, trees, militaryReady);
+}
+
 export const KINGDOM_COLORS = [
   { id: 'red', name: 'Crimson', hex: '#c0392b' },
   { id: 'green', name: 'Pine', hex: '#1e7d46' },
@@ -140,6 +193,13 @@ export interface PlayerPublic {
   buildingPoints: number;
   kingdomPoints: number;
   duelWins: number;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  attack: number;
+  defense: number;
+  strength: number;
+  militaryReady: boolean;
   powers: PowerKind[];
   allyId: string | null;
   frozenUntilRound: number;
@@ -271,5 +331,6 @@ export type ClientMsg =
 export type ServerMsg =
   | { type: 'state'; room: RoomPublic | null; youId: string | null; roundPrivate: RoundPrivate }
   | { type: 'gift-bag'; bag: GiftBag }
+  | { type: 'level-up'; level: number; benefits: string[] }
   | { type: 'error'; message: string }
   | { type: 'round-result'; game: GameKind; results: { playerId: string; name: string; score: number; coins: number; bricks: number; winner: boolean }[] };

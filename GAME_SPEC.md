@@ -35,6 +35,25 @@ leaderboard. The biggest kingdom at the end is crowned Holiday Monarch.
 - Freeze: one rival cannot duel anyone for one round.
 - Powers come from Santa's gift bags only. They are the kingdom's armory.
 
+## Levels and the first village
+- A new game starts with only the kingdom: every player begins with just their
+  castle on the central plot. Cottage, bakery, market and tower must be earned
+  and bought through play. A rematch starts fresh the same way.
+- The castle can never be bought. It is the kingdom itself.
+- Levels: every player has a level and XP, owned by the server. XP comes from
+  round results (score plus coins and bricks earned, +25 for winning the round),
+  buildings bought (+2 XP per building point) and duel wins (+25 XP).
+- Level thresholds (cumulative XP): L1 0, L2 100, L3 250, L4 450, L5 700, L6 1000.
+  A normal 5-round game lands most players at L3-L4, strong players at L5.
+- Each new level unlocks something visible: L2 bakery and a second guard patrol,
+  L3 market, L4 tower, L5 a golden castle glow and a third guard patrol, L6 the
+  Holiday Monarch aura. Every level also adds +5 attack and +5 defense.
+- Kingdom strength is shared everywhere (HUD, castle card, stats panel):
+  attack = 10 + (level - 1) * 5 + duel wins * 2; defense = 10 + (level - 1) * 5
+  + towers * 15 + trees * 1 + 20 if the military is set for war; strength is
+  attack + defense. The level shows how strong a kingdom is.
+- A level-up shows a celebration overlay listing the new benefits.
+
 ## Visuals
 - Clash of Clans style game UI, not a plain form. The kingdom view is a village scene:
   snowy ground with building plots, and every building the player owns is visible on

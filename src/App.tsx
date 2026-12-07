@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useGameSocket } from './client/ws';
 import { hoHoHo, playSfx, unlockAudio } from './client/audio';
-import { Confetti, GiftBagModal, Snowfall, SoundToggle, Stars } from './client/ui';
+import { Confetti, GiftBagModal, LevelUpModal, Snowfall, SoundToggle, Stars } from './client/ui';
 import { CoinCounter } from './client/effects';
 import { BuildScreen, EarnScreen, EndScreen, HomeScreen, LobbyScreen } from './client/screens';
 
@@ -17,7 +17,7 @@ function mixColor(c1: [number, number, number], c2: [number, number, number], t:
 
 export default function App() {
   const sock = useGameSocket();
-  const { room, youId, giftBag, error, lastResult } = sock;
+  const { room, youId, giftBag, levelUp, error, lastResult } = sock;
 
   // Day and night cycle: round 0 is daylight, round 5 is full night.
   const darkness = room ? Math.min(1, room.round / 5) : 0;
@@ -61,6 +61,12 @@ export default function App() {
     hoHoHo();
     if (giftBag.coins > 0 || giftBag.bricks > 0) playSfx('coin');
   }, [giftBag]);
+
+  // A fanfare when the kingdom levels up.
+  useEffect(() => {
+    if (!levelUp) return;
+    playSfx('fanfare');
+  }, [levelUp]);
 
   // Game start: Santa laughs as the first round begins.
   const prevPhase = useRef<string | null>(null);
@@ -163,6 +169,7 @@ export default function App() {
       )}
 
       {giftBag && <GiftBagModal bag={giftBag} onClose={sock.dismissGiftBag} />}
+      {levelUp && <LevelUpModal levelUp={levelUp} onClose={sock.dismissLevelUp} />}
 
       <main className="relative z-10">
         {!room && <HomeScreen send={sock.send} connected={sock.connected} />}

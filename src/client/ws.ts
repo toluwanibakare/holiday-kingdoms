@@ -9,16 +9,23 @@ export interface RoundResult {
   results: { playerId: string; name: string; score: number; coins: number; bricks: number; winner: boolean }[];
 }
 
+export interface LevelUp {
+  level: number;
+  benefits: string[];
+}
+
 export interface GameSocket {
   connected: boolean;
   room: RoomPublic | null;
   youId: string | null;
   roundPrivate: RoundPrivate;
   giftBag: GiftBag | null;
+  levelUp: LevelUp | null;
   error: string | null;
   lastResult: RoundResult | null;
   send: (msg: ClientMsg) => void;
   dismissGiftBag: () => void;
+  dismissLevelUp: () => void;
   clearError: () => void;
 }
 
@@ -33,6 +40,7 @@ export function useGameSocket(): GameSocket {
   const [youId, setYouId] = useState<string | null>(null);
   const [roundPrivate, setRoundPrivate] = useState<RoundPrivate>(null);
   const [giftBag, setGiftBag] = useState<GiftBag | null>(null);
+  const [levelUp, setLevelUp] = useState<LevelUp | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<RoundResult | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -59,6 +67,8 @@ export function useGameSocket(): GameSocket {
             setRoundPrivate(msg.roundPrivate);
           } else if (msg.type === 'gift-bag') {
             setGiftBag(msg.bag);
+          } else if (msg.type === 'level-up') {
+            setLevelUp({ level: msg.level, benefits: msg.benefits });
           } else if (msg.type === 'error') {
             setError(msg.message);
           } else if (msg.type === 'round-result') {
@@ -85,8 +95,9 @@ export function useGameSocket(): GameSocket {
   }, []);
 
   return {
-    connected, room, youId, roundPrivate, giftBag, error, lastResult, send,
+    connected, room, youId, roundPrivate, giftBag, levelUp, error, lastResult, send,
     dismissGiftBag: () => setGiftBag(null),
+    dismissLevelUp: () => setLevelUp(null),
     clearError: () => setError(null),
   };
 }
