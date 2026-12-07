@@ -342,14 +342,15 @@ async function main() {
   await sleep(500);
   check('join with a bad code gets an error', b.errors.some((e) => e.includes('No room with that code')));
 
-  // Host creates a room.
-  a.send({ type: 'create-room', name: 'Toluwani', color: '#c0392b', emblem: '🎄' });
+  // Host creates a room, picking the monarch character.
+  a.send({ type: 'create-room', name: 'Toluwani', color: '#c0392b', emblem: '🎄', character: 'monarch' });
   const created = await a.waitFor(() => !!a.room && a.room.phase === 'lobby', 5000, 'room created');
   check('host creates a room', created);
   const code = a.room!.code;
   check('room code is 4 letters', /^[A-Z]{4}$/.test(code), code);
   check('host gets Santa first gift bag', a.giftBags.length === 1 && a.giftBags[0].power !== null, a.giftBags[0]?.reason);
   check('host is marked host', a.me()?.isHost === true);
+  check('host character choice round-trips', a.me()?.character === 'monarch', a.me()?.character);
 
   // Start with one player must fail.
   a.send({ type: 'start-game' });
@@ -357,12 +358,13 @@ async function main() {
   check('start with 1 player gets an error', a.errors.some((e) => e.includes('at least 2 players')));
   check('room stays in lobby after failed start', a.room?.phase === 'lobby');
 
-  // Second player joins with the code.
-  b.send({ type: 'join-room', code, name: 'Ada', color: '#1e7d46', emblem: '⛄' });
+  // Second player joins with the code, picking Pip the Builder.
+  b.send({ type: 'join-room', code, name: 'Ada', color: '#1e7d46', emblem: '⛄', character: 'pip' });
   const joined = await b.waitFor(() => !!b.room && b.room.players.length === 2, 5000, 'second player joins');
   check('second player joins with the code', joined);
   check('joiner gets Santa first gift bag', b.giftBags.length === 1 && b.giftBags[0].power !== null);
   check('host sees both players', a.room?.players.length === 2);
+  check('joiner character choice round-trips', b.me()?.character === 'pip', b.me()?.character);
 
   // Host starts the game.
   a.send({ type: 'start-game' });

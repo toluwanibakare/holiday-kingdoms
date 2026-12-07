@@ -7,10 +7,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import type {
-  BuildingDef, ClientMsg, DuelState, GameKind, GiftBag, Phase, PlayerPublic,
+  BuildingDef, CharacterId, ClientMsg, DuelState, GameKind, GiftBag, Phase, PlayerPublic,
   PowerKind, PublicTriviaQuestion, RoomPublic, RoundPrivate, ServerMsg, TriviaQuestion, WhotCard,
 } from '../src/shared/types';
-import { BUILDINGS, GAME_KINDS } from '../src/shared/types';
+import { BUILDINGS, characterDef, GAME_KINDS } from '../src/shared/types';
 import { HOLIDAY_TRIVIA, NAIJA_TRIVIA } from '../src/shared/trivia';
 import {
   HOLIDAY_WORDS, NAIJA_WORDS, MEMORY_PAIRS, WHOT_SHAPE_ICONS, buildWhotDeck,
@@ -66,6 +66,7 @@ interface Player {
   name: string;
   color: string;
   emblem: string;
+  character: CharacterId;
   isHost: boolean;
   connected: boolean;
   socket: WebSocket | null;
@@ -130,7 +131,7 @@ function kingdomPoints(p: Player): number {
 }
 function publicPlayer(p: Player): PlayerPublic {
   return {
-    id: p.id, name: p.name, color: p.color, emblem: p.emblem, isHost: p.isHost,
+    id: p.id, name: p.name, color: p.color, emblem: p.emblem, character: p.character, isHost: p.isHost,
     connected: p.connected, coins: p.coins, bricks: p.bricks,
     buildings: { ...p.buildings }, buildingPoints: buildingPoints(p),
     kingdomPoints: kingdomPoints(p), duelWins: p.duelWins, powers: [...p.powers],
@@ -228,9 +229,10 @@ function removePlayer(room: Room, p: Player) {
   }
 }
 
-function newPlayer(name: string, color: string, emblem: string, isHost: boolean): Player {
+function newPlayer(name: string, color: string, emblem: string, isHost: boolean, character?: string): Player {
   const p: Player = {
-    id: uid(), name: name.trim().slice(0, 16) || 'Player', color, emblem, isHost,
+    id: uid(), name: name.trim().slice(0, 16) || 'Player', color, emblem,
+    character: characterDef(character).id, isHost,
     connected: true, socket: null, coins: 0, bricks: 0, buildings: {}, powers: [],
     duelWins: 0, allyId: null, frozenUntilRound: 0, duelCooldownUntil: 0,
     doubleCoinsArmed: false, roundScore: 0, roundDone: false, giftedThisRound: false,
@@ -617,7 +619,7 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
 
   switch (msg.type) {
     case 'create-room': {
-      const p = newPlayer(msg.name, msg.color, msg.emblem, true);
+      const p = newPlayer(msg.name, msg.color, msg.emblem, true, msg.character);
       p.socket = ws;
       const r = createRoom(p);
       const power = randomPower();
@@ -638,11 +640,12 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
       if (existing) {
         existing.socket = ws;
         existing.connected = true;
+        if (msg.character) existing.character = characterDef(msg.character).id;
         log(r, `${existing.name} is back in the game.`);
         broadcast(r);
         break;
       }
-      const p = newPlayer(msg.name, msg.color, msg.emblem, false);
+      const p = newPlayer(msg.name, msg.color, msg.emblem, false, msg.character);
       p.socket = ws;
       r.players.set(p.id, p);
       const power = randomPower();
