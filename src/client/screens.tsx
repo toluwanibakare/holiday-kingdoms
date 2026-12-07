@@ -1,7 +1,7 @@
 // Screens: home (create/join), lobby, earn rounds, build phase, end screen.
 import { useState } from 'react';
-import type { ClientMsg, PlayerPublic, PowerKind, RoomPublic } from '../shared/types';
-import { BUILDINGS, GAME_NAMES, GAME_PAYS, KINGDOM_COLORS, KINGDOM_EMBLEMS, POWER_DESCS, POWER_ICONS, POWER_NAMES } from '../shared/types';
+import type { CharacterId, ClientMsg, PlayerPublic, PowerKind, RoomPublic } from '../shared/types';
+import { BUILDINGS, CHARACTERS, characterDef, GAME_NAMES, GAME_PAYS, KINGDOM_COLORS, KINGDOM_EMBLEMS, POWER_DESCS, POWER_ICONS, POWER_NAMES } from '../shared/types';
 import type { GameSocket } from './ws';
 import { playSfx } from './audio';
 import { Countdown, SoundToggle } from './ui';
@@ -43,6 +43,20 @@ function EmblemPicker({ value, onChange }: { value: string; onChange: (e: string
   );
 }
 
+function CharacterPicker({ value, onChange }: { value: CharacterId; onChange: (c: CharacterId) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {CHARACTERS.map((c) => (
+        <button key={c.id} onClick={() => { onChange(c.id); playSfx('click'); }} title={`${c.name}: ${c.blurb}`}
+          className={`flex w-[62px] flex-col items-center rounded-2xl px-1 py-2 ${value === c.id ? 'bg-amber-400 text-[#3a2b00] scale-105' : 'bg-white/15 text-white'}`}>
+          <span className="text-2xl leading-none">{c.face}</span>
+          <span className="mt-1 text-center text-[10px] font-black leading-tight">{c.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // ---- Home: full-screen rotating 3D snowy village + Story Mode + Create/Join overlay ----
 export function HomeScreen({ send, connected }: { send: Send; connected: boolean }) {
   const view = useDeviceView();
@@ -50,6 +64,7 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
   const [code, setCode] = useState('');
   const [color, setColor] = useState(KINGDOM_COLORS[0].hex);
   const [emblem, setEmblem] = useState(KINGDOM_EMBLEMS[0]);
+  const [character, setCharacter] = useState<CharacterId>('villager');
   const [mode, setMode] = useState<'create' | 'join'>('create');
   const [storyDone, setStoryDone] = useState(false);
   const [darkness, setDarkness] = useState(0.18);
@@ -61,6 +76,7 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
     name: name.trim() || 'Winter Keep',
     color,
     emblem,
+    character,
     isHost: true,
     connected: true,
     coins: 150,
@@ -181,10 +197,14 @@ export function HomeScreen({ send, connected }: { send: Send; connected: boolean
             <label className="mt-2.5 block text-xs font-bold text-amber-200">Kingdom emblem</label>
             <div className="mt-1"><EmblemPicker value={emblem} onChange={setEmblem} /></div>
 
+            <label className="mt-2.5 block text-xs font-bold text-amber-200">Pick your character</label>
+            <div className="mt-1"><CharacterPicker value={character} onChange={setCharacter} /></div>
+            <p className="mt-1 text-xs font-bold text-white/75">{characterDef(character).blurb}. Your character stands in your village.</p>
+
             <button disabled={!connected || !nameOk || (mode === 'join' && code.length !== 4)}
               onClick={() => { playSfx('click'); send(mode === 'create'
-                ? { type: 'create-room', name, color, emblem }
-                : { type: 'join-room', code, name, color, emblem }); }}
+                ? { type: 'create-room', name, color, emblem, character }
+                : { type: 'join-room', code, name, color, emblem, character }); }}
               className="mt-4 w-full rounded-2xl bg-[#c0392b] py-3 text-base font-black text-white shadow-lg disabled:opacity-50 active:scale-95">
               {mode === 'create' ? '🎅 Create my kingdom' : '🎄 Join the kingdom'}
             </button>
@@ -214,6 +234,10 @@ export function LobbyScreen({ room, you, send }: { room: RoomPublic; you: Player
         <p className="text-sm font-black uppercase tracking-wide text-amber-300">Room code</p>
         <p className="text-5xl font-black tracking-[0.3em] [text-shadow:0_3px_0_rgba(0,0,0,0.5)]">{room.code}</p>
         <p className="mt-1 text-sm font-bold text-white/85">Share this code so your family can join.</p>
+        <p className="mt-2 text-sm font-black text-amber-300">
+          {room.players.length} of 8 players in the room
+          {room.players.length < 2 ? ' · waiting for players...' : ' · ready when the host starts'}
+        </p>
       </div>
 
       <div className="mt-4 space-y-2">
@@ -222,8 +246,13 @@ export function LobbyScreen({ room, you, send }: { room: RoomPublic; you: Player
             <span className="flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-white/40 text-2xl shadow" style={{ background: p.color }}>{p.emblem}</span>
             <div className="min-w-0 flex-1">
               <div className="truncate font-black">{p.name} {p.id === you.id && '(you)'}</div>
-              <div className="text-xs font-bold text-white/75">{p.isHost ? '👑 Host' : 'Player'} {p.connected ? '' : '· away'}</div>
+              <div className="text-xs font-bold text-white/75">
+                {characterDef(p.character).face} {characterDef(p.character).name} · {p.isHost ? '👑 Host' : 'Player'}
+              </div>
             </div>
+            <span className={`rounded-full px-2.5 py-1 text-xs font-black ${p.connected ? 'bg-emerald-500/25 text-emerald-300' : 'bg-white/10 text-white/70'}`}>
+              {p.connected ? '✓ Ready' : 'Away'}
+            </span>
             <span className="text-sm font-bold text-amber-300">{p.powers.length > 0 ? '🎁 Santa gift ready' : ''}</span>
           </div>
         ))}

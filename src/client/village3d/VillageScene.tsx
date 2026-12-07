@@ -9,6 +9,7 @@ import { BUILDINGS } from '../../shared/types';
 import { playSfx } from '../audio';
 import { Terrain } from './Terrain';
 import { BuildingPlot } from './Buildings3D';
+import { PlayerAvatar } from './Villagers';
 import { CoinCounter } from '../effects';
 import { PLOT_ORDER, getBuildingDef, lerpNumber, mixHex } from './layout';
 import { useDeviceView } from './orientation';
@@ -243,6 +244,8 @@ export function VillageScene({
               }}
             />
           ))}
+
+          <PlayerAvatar character={player.character} />
 
           <OrbitControls
             makeDefault
