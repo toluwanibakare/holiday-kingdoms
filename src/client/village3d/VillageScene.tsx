@@ -5,7 +5,7 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Stars as ThreeStars } from '@react-three/drei';
 import * as THREE from 'three';
 import type { PlayerPublic } from '../../shared/types';
-import { BUILDINGS } from '../../shared/types';
+import { BUILDINGS, guardCountForLevel } from '../../shared/types';
 import { playSfx } from '../audio';
 import { Terrain } from './Terrain';
 import { BuildingPlot } from './Buildings3D';
@@ -75,7 +75,7 @@ export function VillageScene({
   heightClass = 'h-[430px] sm:h-[520px]',
 }: VillageSceneProps) {
   const preset = useDeviceView();
-  const [selectedId, setSelectedId] = useState<string>(mode === 'landing' ? '' : 'cottage');
+  const [selectedId, setSelectedId] = useState<string>(mode === 'landing' ? '' : 'castle');
   const [rearrangeMode, setRearrangeMode] = useState(false);
   const [swapFirst, setSwapFirst] = useState<string | null>(null);
   const [autoRotate, setAutoRotate] = useState<boolean>(mode === 'landing');
@@ -141,6 +141,10 @@ export function VillageScene({
 
   const trees = player.trees ?? [0, 1, 2, 3, 4, 5, 6, 7];
   const protectionPct = Math.min(80, trees.length * 3 + (towerCount > 0 ? 50 : 0));
+  const level = player.level ?? 1;
+  const xp = player.xp ?? 0;
+  const xpToNext = player.xpToNext ?? 0;
+  const xpProgress = xpToNext > 0 ? Math.min(100, (xp / (xp + xpToNext)) * 100) : 100;
   const selectedDef = getBuildingDef(selectedId);
   const selectedOwned = player.buildings[selectedId] || 0;
   const canAfford = selectedDef
@@ -176,6 +180,18 @@ export function VillageScene({
               <div className="text-xs font-black tracking-wide text-amber-200">{player.name}</div>
               <div className="text-[11px] font-bold text-white/80">
                 {subtitle ?? `${player.kingdomPoints} pts`} · {preset.mode}
+              </div>
+              {/* Level badge and XP bar: the level shows the kingdom's strength. */}
+              <div className="mt-1 flex items-center gap-1.5">
+                <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-[#3a2b00]">
+                  ⭐ Lv {level}
+                </span>
+                <span className="h-1.5 w-16 overflow-hidden rounded-full bg-black/50 sm:w-20">
+                  <span className="block h-full rounded-full bg-amber-400" style={{ width: `${xpProgress}%` }} />
+                </span>
+                <span className="text-[10px] font-bold text-white/70">
+                  {xpToNext > 0 ? `${xpToNext} XP to Lv ${level + 1}` : 'Max'}
+                </span>
               </div>
             </div>
           </div>
@@ -245,6 +261,7 @@ export function VillageScene({
             darkness={dark}
             moonPhase={moonPhase}
             trees={trees}
+            guardCount={guardCountForLevel(level)}
             onChopTree={canBuild ? onChopTree : undefined}
           />
 
@@ -272,6 +289,7 @@ export function VillageScene({
               selected={selectedId === id || swapFirst === id}
               darkness={dark}
               kingdomColor={player.color}
+              kingdomLevel={level}
               plotLayout={player.plotLayout}
               justBuilt={justBuilt?.id === id}
               justBuiltKey={justBuilt?.key ?? 0}
@@ -351,17 +369,34 @@ export function VillageScene({
             </div>
           </div>
 
-          {canBuild && onBuy && (
-            <button
-              disabled={!canAfford}
-              onClick={() => {
-                playSfx('buy');
-                onBuy(selectedDef.id);
-              }}
-              className="mt-2.5 w-full rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 py-2 text-xs font-black uppercase tracking-wide text-[#3a2500] shadow disabled:opacity-40 active:scale-95"
-            >
-              {selectedOwned > 0 ? 'Upgrade (+1)' : 'Build Here'}
-            </button>
+          {/* The castle is the kingdom itself. Selecting it shows the
+              kingdom's strength instead of a buy button. */}
+          {selectedDef.id === 'castle' ? (
+            <div className="mt-2.5 rounded-xl bg-amber-400/15 p-2.5 text-xs">
+              <div className="text-[10px] font-bold uppercase tracking-wide text-amber-300/80">Your kingdom</div>
+              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-bold">
+                <span>⭐ Level {level}</span>
+                <span>⚔️ Attack {player.attack ?? 0}</span>
+                <span>🛡️ Defense {player.defense ?? 0}</span>
+                <span>💪 Strength {player.strength ?? 0}</span>
+              </div>
+              <p className="mt-1 leading-snug text-white/75">
+                Your level shows your kingdom strength. Win rounds, build and duel to level up.
+              </p>
+            </div>
+          ) : (
+            canBuild && onBuy && (
+              <button
+                disabled={!canAfford}
+                onClick={() => {
+                  playSfx('buy');
+                  onBuy(selectedDef.id);
+                }}
+                className="mt-2.5 w-full rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 py-2 text-xs font-black uppercase tracking-wide text-[#3a2500] shadow disabled:opacity-40 active:scale-95"
+              >
+                {selectedOwned > 0 ? 'Upgrade (+1)' : 'Build Here'}
+              </button>
+            )
           )}
         </div>
       )}

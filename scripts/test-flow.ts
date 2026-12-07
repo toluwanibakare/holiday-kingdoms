@@ -13,7 +13,7 @@ import type {
   ClientMsg, GiftBag, PlayerPublic, RoomPublic, RoundPrivate, ServerMsg,
 } from '../src/shared/types';
 
-const WS_URL = 'ws://localhost:8787/ws';
+const WS_URL = process.env.HK_WS_URL || 'ws://localhost:8787/ws';
 const WORD_SET = new Set<string>(wordlist as string[]);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -64,6 +64,7 @@ class Client {
   youId: string | null = null;
   roundPrivate: RoundPrivate = null;
   giftBags: GiftBag[] = [];
+  levelUps: { level: number; benefits: string[] }[] = [];
   errors: string[] = [];
   lastResult: { game: string; results: { playerId: string; name: string; score: number; coins: number; bricks: number; winner: boolean }[] } | null = null;
   ready: Promise<void>;
@@ -83,6 +84,8 @@ class Client {
         this.roundPrivate = msg.roundPrivate;
       } else if (msg.type === 'gift-bag') {
         this.giftBags.push(msg.bag);
+      } else if (msg.type === 'level-up') {
+        this.levelUps.push({ level: msg.level, benefits: msg.benefits });
       } else if (msg.type === 'error') {
         this.errors.push(msg.message);
       } else if (msg.type === 'round-result') {
@@ -351,6 +354,15 @@ async function main() {
   check('host gets Santa first gift bag', a.giftBags.length === 1 && a.giftBags[0].power !== null, a.giftBags[0]?.reason);
   check('host is marked host', a.me()?.isHost === true);
   check('host character choice round-trips', a.me()?.character === 'monarch', a.me()?.character);
+  // First-time village: only the kingdom (castle) is there, nothing else.
+  const hostBuildings = a.me()?.buildings || {};
+  check('first-time village has only the castle', Object.keys(hostBuildings).length === 1 && hostBuildings.castle === 1,
+    JSON.stringify(hostBuildings));
+  check('new player starts at level 1 with 0 XP', a.me()?.level === 1 && a.me()?.xp === 0,
+    `level ${a.me()?.level}, xp ${a.me()?.xp}`);
+  check('kingdom strength is shared with the client', (a.me()?.attack ?? 0) === 10 && (a.me()?.defense ?? 0) === 18
+    && (a.me()?.strength ?? 0) === 28,
+    `attack ${a.me()?.attack}, defense ${a.me()?.defense}, strength ${a.me()?.strength}`);
 
   // Start with one player must fail.
   a.send({ type: 'start-game' });
@@ -407,6 +419,13 @@ async function main() {
 
     // Build phase actions.
     const me = a.me()!;
+    if (round === 1) {
+      // The castle is the kingdom: it can never be bought.
+      a.send({ type: 'buy', building: 'castle' });
+      await sleep(400);
+      check('buying the castle is rejected', a.errors.some((e) => e.includes('cannot be bought')),
+        a.errors[a.errors.length - 1] || '');
+    }
     if (!bought && me.coins >= 10) {
       const ptsBefore = me.kingdomPoints;
       a.send({ type: 'buy', building: 'cottage' });
@@ -554,6 +573,12 @@ async function main() {
   // Natural end after round 5 + final build phase.
   const ended = await a.waitFor(() => a.room?.phase === 'ended', 60_000, 'game ends naturally');
   check('game ends naturally after round 5', ended);
+  // Levels: a full game of played rounds must level the players up.
+  check('playing rounds levels the host up', (a.me()?.level ?? 1) >= 2 && a.levelUps.length >= 1,
+    `level ${a.me()?.level}, ${a.levelUps.length} level-up messages`);
+  check('level-up message names the new level and its benefits',
+    a.levelUps.length >= 1 && a.levelUps[0].benefits.length >= 1,
+    a.levelUps[0] ? `level ${a.levelUps[0].level}: ${a.levelUps[0].benefits.join(' ')}` : 'none');
   if (ended) {
     const winner = a.room!.players.find((p) => p.id === a.room!.winnerId);
     const top = [...(a.room?.players || [])].sort((x, y) => y.kingdomPoints - x.kingdomPoints)[0];
@@ -570,8 +595,11 @@ async function main() {
   );
   check('rematch returns the room to the lobby', rematched);
   if (rematched) {
-    check('rematch resets coins and buildings', (a.me()?.coins ?? -1) === 0
-      && Object.keys(a.me()?.buildings || {}).length === 0);
+    const rematchBuildings = a.me()?.buildings || {};
+    check('rematch resets coins and leaves only the castle', (a.me()?.coins ?? -1) === 0
+      && Object.keys(rematchBuildings).length === 1 && rematchBuildings.castle === 1,
+      JSON.stringify(rematchBuildings));
+    check('rematch resets level and XP', (a.me()?.level ?? -1) === 1 && (a.me()?.xp ?? -1) === 0);
     check('both players stay in the room after rematch', a.room?.players.length === 2);
   }
 

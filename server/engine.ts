@@ -10,7 +10,7 @@ import type {
   BuildingDef, CharacterId, ClientMsg, DuelState, GameKind, GiftBag, Phase, PlayerPublic,
   PowerKind, PublicTriviaQuestion, RoomPublic, RoundPrivate, ServerMsg, TriviaQuestion, WhotCard,
 } from '../src/shared/types';
-import { BUILDINGS, characterDef, GAME_KINDS } from '../src/shared/types';
+import { BUILDINGS, characterDef, GAME_KINDS, LEVEL_BENEFITS, BUILDING_LEVEL, attackFor, defenseFor, levelForXp, strengthFor, xpToNextLevel } from '../src/shared/types';
 import { HOLIDAY_TRIVIA, NAIJA_TRIVIA } from '../src/shared/trivia';
 import {
   HOLIDAY_WORDS, NAIJA_WORDS, MEMORY_PAIRS, WHOT_SHAPE_ICONS, buildWhotDeck,
@@ -77,6 +77,9 @@ interface Player {
   plotLayout: Record<string, number>;
   buildings: Record<string, number>;
   powers: PowerKind[];
+  level: number;
+  xp: number;
+  militaryReady: boolean;
   duelWins: number;
   allyId: string | null;
   frozenUntilRound: number;
@@ -133,12 +136,19 @@ function kingdomPoints(p: Player): number {
   return buildingPoints(p) + p.coins + p.duelWins;
 }
 function publicPlayer(p: Player): PlayerPublic {
+  const level = p.level;
   return {
     id: p.id, name: p.name, color: p.color, emblem: p.emblem, character: p.character, isHost: p.isHost,
     connected: p.connected, coins: p.coins, bricks: p.bricks, wood: p.wood,
     trees: [...p.trees], plotLayout: { ...p.plotLayout },
     buildings: { ...p.buildings }, buildingPoints: buildingPoints(p),
-    kingdomPoints: kingdomPoints(p), duelWins: p.duelWins, powers: [...p.powers],
+    kingdomPoints: kingdomPoints(p), duelWins: p.duelWins,
+    level, xp: p.xp, xpToNext: xpToNextLevel(level, p.xp),
+    attack: attackFor(level, p.duelWins),
+    defense: defenseFor(level, p.buildings.tower || 0, p.trees.length, p.militaryReady),
+    strength: strengthFor(level, p.duelWins, p.buildings.tower || 0, p.trees.length, p.militaryReady),
+    militaryReady: p.militaryReady,
+    powers: [...p.powers],
     allyId: p.allyId, frozenUntilRound: p.frozenUntilRound,
     duelCooldownUntil: p.duelCooldownUntil, doubleCoinsArmed: p.doubleCoinsArmed,
     roundScore: p.roundScore, roundDone: p.roundDone, giftedThisRound: p.giftedThisRound,
@@ -200,6 +210,21 @@ function giveGiftBag(room: Room, p: Player, coins: number, bricks: number, reaso
   sendTo(p, { type: 'gift-bag', bag });
 }
 
+// XP and levels. The server is the only thing that grants XP, so a client
+// can never level itself up. Crossing a threshold sends the level-up to
+// that player only, with the benefits the new level unlocks.
+function awardXp(room: Room, p: Player, amount: number) {
+  if (amount <= 0) return;
+  p.xp += amount;
+  const newLevel = levelForXp(p.xp);
+  if (newLevel > p.level) {
+    p.level = newLevel;
+    const benefits = LEVEL_BENEFITS[newLevel] || [];
+    sendTo(p, { type: 'level-up', level: newLevel, benefits });
+    log(room, `${p.name} reached level ${newLevel}.`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Room lifecycle
 // ---------------------------------------------------------------------------
@@ -248,7 +273,8 @@ function newPlayer(name: string, color: string, emblem: string, isHost: boolean,
     character: characterDef(character).id, isHost,
     connected: true, socket: null, coins: 0, bricks: 0, wood: 0,
     trees: [...DEFAULT_TREES], plotLayout: { ...DEFAULT_PLOT_LAYOUT },
-    buildings: { cottage: 1 }, powers: [],
+    buildings: { castle: 1 }, powers: [],
+    level: 1, xp: 0, militaryReady: false,
     duelWins: 0, allyId: null, frozenUntilRound: 0, duelCooldownUntil: 0,
     doubleCoinsArmed: false, roundScore: 0, roundDone: false, giftedThisRound: false,
     roundPrivate: null, gameState: {},
@@ -266,7 +292,8 @@ function startGame(room: Room) {
   for (const p of room.players.values()) {
     p.coins = 0; p.bricks = 0; p.wood = 0;
     p.trees = [...DEFAULT_TREES]; p.plotLayout = { ...DEFAULT_PLOT_LAYOUT };
-    p.buildings = { cottage: 1 }; p.powers = [];
+    p.buildings = { castle: 1 }; p.powers = [];
+    p.level = 1; p.xp = 0; p.militaryReady = false;
     p.duelWins = 0; p.allyId = null; p.frozenUntilRound = 0; p.duelCooldownUntil = 0;
     p.doubleCoinsArmed = false; p.roundScore = 0; p.roundDone = false;
     p.giftedThisRound = false; p.gameState = {};
@@ -491,6 +518,9 @@ function endRound(room: Room) {
   // Santa delivers a gift bag to everyone with their earnings.
   for (const r of results) {
     const p = room.players.get(r.playerId)!;
+    // XP for the round: what you scored plus what you earned. The round
+    // winner earns a bonus, so a strong game moves you up the levels.
+    awardXp(room, p, r.score + r.coins + r.bricks + (r.winner ? 25 : 0));
     giveGiftBag(room, p, r.coins, r.bricks, `Santa's gift bag for the ${gameName(game)} round`, r.winner ? 0.5 : 0.25);
   }
 
@@ -608,6 +638,7 @@ function resolveDuel(room: Room) {
       winner.coins += stolen;
     }
     winner.duelWins += 1;
+    awardXp(room, winner, 25);
     winner.duelCooldownUntil = now() + DUEL_COOLDOWN_MS;
     loser.duelCooldownUntil = now() + DUEL_COOLDOWN_MS;
     log(room, `${winner.name} won the duel and stole ${stolen} coins from ${loser.name}.`);
@@ -708,7 +739,8 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
       room.pendingDuel = null;
       room.allyInvites = [];
       for (const p of room.players.values()) {
-        p.coins = 0; p.bricks = 0; p.buildings = {}; p.powers = [];
+        p.coins = 0; p.bricks = 0; p.buildings = { castle: 1 }; p.powers = [];
+        p.level = 1; p.xp = 0; p.militaryReady = false;
         p.duelWins = 0; p.allyId = null; p.frozenUntilRound = 0; p.duelCooldownUntil = 0;
         p.doubleCoinsArmed = false; p.roundScore = 0; p.roundDone = false; p.giftedThisRound = false;
         p.roundPrivate = null; p.gameState = {};
@@ -886,6 +918,11 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
       if (room.phase !== 'build') { err(player, 'You can only buy during the build phase.'); break; }
       const def = BUILDINGS.find((b) => b.id === msg.building);
       if (!def) break;
+      // The castle is the kingdom itself. Every player starts with it and
+      // it can never be bought again.
+      if (def.id === 'castle') { err(player, 'Your castle is your kingdom. It cannot be bought.'); break; }
+      const needLevel = BUILDING_LEVEL[def.id] || 1;
+      if (player.level < needLevel) { err(player, `Reach level ${needLevel} to build a ${def.name}.`); break; }
       if (player.coins < def.coins || player.bricks + player.wood < def.bricks) {
         err(player, 'Not enough coins, bricks, or wood for that building.');
         break;
@@ -896,6 +933,7 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
       player.bricks -= bricksUsed;
       player.wood -= woodUsed;
       player.buildings[def.id] = (player.buildings[def.id] || 0) + 1;
+      awardXp(room, player, def.points * 2);
       log(room, `${player.name} built a ${def.name}.`);
       broadcast(room);
       break;
