@@ -53,7 +53,7 @@ export const HOLIDAY_TRIVIA: TriviaQuestion[] = [
   { q: 'What is set alight on top of a traditional Christmas pudding?', options: ['Brandy', 'Rum', 'Whisky', 'Gin'], answer: 0 },
   { q: 'Santa Claus Village in Rovaniemi is in which country?', options: ['Finland', 'Norway', 'Sweden', 'Iceland'], answer: 0 },
   { q: 'What is the name of the winter festival in China that falls around the solstice?', options: ['Dongzhi Festival', 'Spring Festival', 'Mid-Autumn Festival', 'Dragon Boat Festival'], answer: 0 },
-  { q: 'In "A Christmas Carol", how many ghosts visit Scrooge?', options: ['Three', 'Four', 'Two', 'Five'], answer: 0 },
+  { q: 'In "A Christmas Carol", how many Spirits of Christmas visit Scrooge?', options: ['Three', 'Four', 'Two', 'Five'], answer: 0 },
   { q: 'What does the word "Noel" mean?', options: ['Christmas', 'New Year', 'Winter', 'Star'], answer: 0 },
   { q: 'The poinsettia flower is named after which US ambassador to Mexico?', options: ['Joel Poinsett', 'John Adams', 'Joel Roberts', 'James Poinsett'], answer: 0 },
   { q: 'Which spice gives gingerbread its flavour?', options: ['Ginger', 'Cinnamon', 'Nutmeg', 'Cloves'], answer: 0 },
@@ -62,6 +62,7 @@ export const HOLIDAY_TRIVIA: TriviaQuestion[] = [
   { q: 'In the Philippines, the Christmas season is famously said to start in which month?', options: ['September', 'October', 'November', 'August'], answer: 0 },
   { q: 'What is the name of the snowman built by children in the song "Winter Wonderland"?', options: ['Parson Brown', 'Frosty', 'Olaf', 'Jack Frost'], answer: 0 },
   { q: 'Which Christmas drink is made from hot milk, cocoa and sugar?', options: ['Hot chocolate', 'Eggnog', 'Mulled wine', 'Hot cider'], answer: 0 },
+  { q: 'In the 1964 TV special "Rudolph the Red-Nosed Reindeer", what is the name of the elf who wants to be a dentist?', options: ['Hermey', 'Yukon Cornelius', 'Sam the Snowman', 'The Bumble'], answer: 0 },
 ];
 
 export const NAIJA_TRIVIA: TriviaQuestion[] = [
@@ -81,7 +82,7 @@ export const NAIJA_TRIVIA: TriviaQuestion[] = [
   { q: 'What does "How far?" mean in Nigerian Pidgin?', options: ['Hello, how are you?', 'How long is the road?', 'How much is it?', 'Where are you going?'], answer: 0 },
   { q: 'Which state is known as the Food Basket of the Nation?', options: ['Benue', 'Kano', 'Kaduna', 'Plateau'], answer: 0 },
   { q: 'What is "Akara" made from?', options: ['Beans', 'Yam', 'Cassava', 'Rice'], answer: 0 },
-  { q: 'Which Nollywood film is the highest grossing Nigerian film?', options: ['A Tribe Called Judah', 'The Wedding Party', 'Omo Ghetto: The Saga', 'King of Boys'], answer: 0 },
+  { q: 'Which Nollywood film is the highest grossing Nigerian film?', options: ['Behind the Scenes', 'Everybody Loves Jenifa', 'A Tribe Called Judah', 'The Wedding Party'], answer: 0 },
   { q: 'Which Nigerian footballer is known as Jay Jay?', options: ['Jay-Jay Okocha', 'Nwankwo Kanu', 'Rashidi Yekini', 'Mikel Obi'], answer: 0 },
   { q: 'Which state is called the Coal City State?', options: ['Enugu', 'Ebonyi', 'Kogi', 'Nasarawa'], answer: 0 },
   { q: 'What does "No wahala" mean?', options: ['No problem', 'No money', 'No food', 'No time'], answer: 0 },
@@ -93,6 +94,6 @@ export const NAIJA_TRIVIA: TriviaQuestion[] = [
   { q: 'What does "E choke" mean in Nigerian Pidgin?', options: ['It is overwhelming or amazing', 'It is too hot', 'It is too sweet', 'It is too loud'], answer: 0 },
   { q: 'Who sang "Last Last"?', options: ['Burna Boy', 'Asake', 'Kizz Daniel', 'Omah Lay'], answer: 0 },
   { q: 'What is the Yoruba word for "thank you"?', options: ['E se', 'Bawo ni', 'O da bo', 'Kaabo'], answer: 0 },
-  { q: 'Which Nigerian food is made from cassava?', options: ['Garri', 'Amala', 'Fufu', 'Eba'], answer: 0 },
+  { q: 'Which Nigerian food is a roasted granule made from cassava?', options: ['Garri', 'Amala', 'Fufu', 'Eba'], answer: 0 },
   { q: 'What is the name of the Nigerian dish of rice cooked in a spicy tomato sauce?', options: ['Jollof rice', 'Fried rice', 'Ofada rice', 'Coconut rice'], answer: 0 },
 ];

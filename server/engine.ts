@@ -8,7 +8,7 @@ import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import type {
   BuildingDef, ClientMsg, DuelState, GameKind, GiftBag, Phase, PlayerPublic,
-  PowerKind, RoomPublic, RoundPrivate, ServerMsg, TriviaQuestion, WhotCard,
+  PowerKind, PublicTriviaQuestion, RoomPublic, RoundPrivate, ServerMsg, TriviaQuestion, WhotCard,
 } from '../src/shared/types';
 import { BUILDINGS, GAME_KINDS } from '../src/shared/types';
 import { HOLIDAY_TRIVIA, NAIJA_TRIVIA } from '../src/shared/trivia';
@@ -36,6 +36,26 @@ function newRoomCode(): string {
 function randomPower(): PowerKind {
   const powers: PowerKind[] = ['shield', 'double-coins', 'brick-bonus', 'freeze'];
   return powers[Math.floor(Math.random() * powers.length)];
+}
+
+// Strip the answer index from a question before it leaves the server.
+// A player inspecting WebSocket traffic must never be able to read the
+// correct answers. Scoring reads the full question from server-side state.
+export function publicQuestion(q: TriviaQuestion): PublicTriviaQuestion {
+  return { q: q.q, options: [...q.options] };
+}
+
+// Shuffle a trivia question's options and remap the correct answer index.
+// The stored banks always have the correct answer at options[0], so dealing
+// them verbatim would make the right answer always the first button. The
+// shuffled copy lives only on the server; the bank data is never mutated.
+export function shuffleQuestion(q: TriviaQuestion): TriviaQuestion {
+  const order = shuffle(q.options.map((_, i) => i));
+  return {
+    q: q.q,
+    options: order.map((i) => q.options[i]),
+    answer: order.indexOf(q.answer),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -124,7 +144,10 @@ function publicRoom(room: Room): RoomPublic {
     code: room.code, phase: room.phase, round: room.round, roundTotal: ROUND_TOTAL,
     roundGame: room.roundGame, roundEndsAt: room.roundEndsAt, buildEndsAt: room.buildEndsAt,
     players: [...room.players.values()].map(publicPlayer).sort((a, b) => b.kingdomPoints - a.kingdomPoints),
-    winnerId: room.winnerId, duel: room.duel, pendingDuel: room.pendingDuel,
+    winnerId: room.winnerId,
+    // The duel is broadcast to the whole room, so strip the answers from its
+    // questions here. The full questions stay in room.duel for scoring.
+    duel: room.duel ? { ...room.duel, questions: room.duel.questions.map(publicQuestion) } : null, pendingDuel: room.pendingDuel,
     allyInvites: room.allyInvites.map((i) => ({ ...i })), log: [...room.log],
   };
 }
@@ -272,13 +295,13 @@ function setupRoundGame(room: Room) {
   if (game === 'holiday-trivia' || game === 'naija-trivia') {
     const bank = game === 'holiday-trivia' ? HOLIDAY_TRIVIA : NAIJA_TRIVIA;
     room.trivia = {
-      questions: pickRandom(bank, 5), index: 0,
+      questions: pickRandom(bank, 5).map(shuffleQuestion), index: 0,
       startedAt: t, endsAt: t + TRIVIA_SECONDS * 1000,
       answers: new Map(),
     };
     room.roundEndsAt = t + 5 * TRIVIA_SECONDS * 1000 + 2000;
     for (const p of room.players.values()) {
-      p.roundPrivate = { game, questions: room.trivia.questions, questionIndex: 0, questionEndsAt: room.trivia.endsAt };
+      p.roundPrivate = { game, questions: room.trivia.questions.map(publicQuestion), questionIndex: 0, questionEndsAt: room.trivia.endsAt };
     }
     room.questionTimer = setTimeout(() => advanceTrivia(room), TRIVIA_SECONDS * 1000);
   } else if (game === 'word-scramble') {
@@ -503,7 +526,7 @@ function isFrozen(room: Room, p: Player): boolean {
 }
 
 function startDuel(room: Room, challenger: Player, target: Player) {
-  const questions = pickRandom(HOLIDAY_TRIVIA, 3);
+  const questions = pickRandom(HOLIDAY_TRIVIA, 3).map(shuffleQuestion);
   const duel: DuelState = {
     id: uid(), challengerId: challenger.id, targetId: target.id, status: 'active',
     questions, questionIndex: 0, questionEndsAt: now() + TRIVIA_SECONDS * 1000,

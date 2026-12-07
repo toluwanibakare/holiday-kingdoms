@@ -8,6 +8,7 @@ export const HOLIDAY_WORDS = [
   'TINSEL', 'WREATH', 'NATIVITY', 'NOEL', 'STAR', 'ANGEL', 'BELLS', 'COCOA',
   'MITTENS', 'SCARF', 'SLEDDING', 'SNOWMAN', 'ICICLE', 'GARLAND',
   'NUTCRACKER', 'CRANBERRY', 'PUDDING', 'TURKEY', 'FEAST', 'LANTERN',
+  'SNOWBALL',
 ];
 
 export const NAIJA_WORDS = [
@@ -42,13 +43,13 @@ export function scrambleWord(word: string): string {
   return s;
 }
 
-// ---- Whot deck (simplified standard Whot) ----
+// ---- Whot deck (standard 54-card Whot) ----
 const WHOT_SHAPES = ['circle', 'triangle', 'cross', 'square', 'star'];
 const WHOT_NUMS: Record<string, number[]> = {
   circle: [1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 13, 14],
   triangle: [1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 13, 14],
-  cross: [1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 13, 14],
-  square: [1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 13, 14],
+  cross: [1, 2, 3, 5, 7, 10, 11, 13, 14],
+  square: [1, 2, 3, 5, 7, 10, 11, 13, 14],
   star: [1, 2, 3, 4, 5, 7, 8],
 };
 
