@@ -5,8 +5,47 @@ html, body, #root {
 }
 
 body {
-  font-family: ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Nunito", ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-tap-highlight-color: transparent;
+}
+
+.font-display {
+  font-family: "Fraunces", Georgia, "Times New Roman", serif;
+}
+
+::selection {
+  background: rgba(240, 188, 66, 0.35);
+  color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid #f5c451;
+  outline-offset: 2px;
+}
+
+@keyframes story-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+.animate-story-enter {
+  animation: story-enter 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes talk-bob {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-3px) rotate(-1.5deg); }
+}
+.animate-talk-bob {
+  animation: talk-bob 0.7s ease-in-out infinite;
 }
 
 /* Gift bag bounce when it opens */

@@ -449,7 +449,7 @@ function SantaAndSleigh() {
   ];
 
   return (
-    <group position={[-2.2, 0.02, 4.4]} rotation={[0, 0.55, 0]}>
+    <group position={[1.8, 0.02, 8.2]} rotation={[0, -0.35, 0]}>
       {/* Ornate Chariot / Sleigh */}
       <group position={[-0.7, 0, -0.25]}>
         {[-0.34, 0.34].map((z) => (

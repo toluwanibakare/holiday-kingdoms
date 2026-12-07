@@ -118,7 +118,8 @@ export function VillageScene({
   const [rearrangeMode, setRearrangeMode] = useState(false);
   const [swapFirst, setSwapFirst] = useState<string | null>(null);
   const [autoRotate, setAutoRotate] = useState<boolean>(mode === 'landing');
-  const effectiveNeighbors = neighbors ?? (mode === 'landing' ? SHOWCASE_NEIGHBORS : []);
+  // On first-run landing, show only the player's own snowy island (no other cities yet).
+  const effectiveNeighbors = neighbors ?? [];
 
   const towerCount = player.buildings.tower || 0;
   // Watch Towers reduce darkness around your kingdom at night.
@@ -302,6 +303,7 @@ export function VillageScene({
             moonPhase={moonPhase}
             trees={trees}
             guardCount={guardCountForLevel(level)}
+            towerCount={towerCount}
             onChopTree={canBuild ? onChopTree : undefined}
           />
 
@@ -374,11 +376,13 @@ export function VillageScene({
         </Canvas>
       </WebGLErrorBoundary>
 
-      {/* Floating Building Inspector card — anchored on the LEFT so right-side panels never cover it.
-          Offset clears the taller HUD header (player chip now has a level/XP row, and the
-          resource chips wrap to a second row on narrow screens): 160px on phone, 128px desktop. */}
+      {/* Floating Building Inspector card — anchored on the LEFT with generous clearance below the header */}
       {selectedDef && !rearrangeMode && (
-        <div className="absolute left-3 top-40 z-10 w-60 rounded-2xl border-2 border-amber-300/65 bg-[#141a26]/92 p-3 text-white shadow-2xl backdrop-blur-md sm:top-32">
+        <div
+          className={`absolute left-3 z-10 w-60 rounded-2xl border-2 border-amber-300/65 bg-[#141a26]/92 p-3 text-white shadow-2xl backdrop-blur-md sm:left-6 ${
+            isLanding ? 'top-24' : 'top-40 sm:top-32'
+          }`}
+        >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/20 text-2xl">

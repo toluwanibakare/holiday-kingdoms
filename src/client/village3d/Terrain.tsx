@@ -190,7 +190,70 @@ function HarborDockAndBoat() {
   );
 }
 
-function Landmarks({ darkness }: { darkness: number }) {
+function WoodenFenceRun({ position, rotationY = 0, posts = 4 }: {
+  position: [number, number, number];
+  rotationY?: number;
+  posts?: number;
+}) {
+  const span = (posts - 1) * 0.72;
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      {Array.from({ length: posts }).map((_, i) => (
+        <mesh key={i} position={[-span / 2 + i * 0.72, 0.24, 0]} castShadow>
+          <boxGeometry args={[0.1, 0.48, 0.1]} />
+          <meshStandardMaterial color="#734824" roughness={0.85} />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.34, 0]} castShadow>
+        <boxGeometry args={[span + 0.14, 0.06, 0.06]} />
+        <meshStandardMaterial color="#8f5c31" roughness={0.82} />
+      </mesh>
+      <mesh position={[0, 0.18, 0]} castShadow>
+        <boxGeometry args={[span + 0.14, 0.06, 0.06]} />
+        <meshStandardMaterial color="#8f5c31" roughness={0.82} />
+      </mesh>
+    </group>
+  );
+}
+
+// Snowy Harbor Lighthouse — only appears once the player buys a Watch Tower.
+function ShoreLighthouse({ darkness }: { darkness: number }) {
+  return (
+    <group position={[7.7, 0.02, 1.35]} rotation={[0, -0.55, 0]}>
+      <mesh position={[0, 0.35, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.68, 0.85, 0.7, 10]} />
+        <meshStandardMaterial color="#8592a1" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 1.2, 0]} castShadow>
+        <cylinderGeometry args={[0.48, 0.62, 1.0, 10]} />
+        <meshStandardMaterial color="#f5f8fc" roughness={0.6} />
+      </mesh>
+      <mesh position={[0, 2.0, 0]} castShadow>
+        <cylinderGeometry args={[0.4, 0.48, 0.65, 10]} />
+        <meshStandardMaterial color="#c0392b" roughness={0.55} />
+      </mesh>
+      {/* Glowing lantern room */}
+      <mesh position={[0, 2.52, 0]}>
+        <cylinderGeometry args={[0.34, 0.34, 0.42, 10]} />
+        <meshStandardMaterial
+          color="#ffe699"
+          emissive="#ffae2b"
+          emissiveIntensity={0.8 + darkness * 2.0}
+          roughness={0.15}
+        />
+      </mesh>
+      <mesh position={[0, 2.9, 0]} castShadow>
+        <coneGeometry args={[0.46, 0.42, 10]} />
+        <meshStandardMaterial color="#b92b27" roughness={0.5} />
+      </mesh>
+      {darkness > 0.2 && (
+        <pointLight position={[0, 2.55, 0]} color="#ffd27d" intensity={darkness * 3.5} distance={14} decay={1.6} />
+      )}
+    </group>
+  );
+}
+
+function Landmarks({ darkness, towerCount = 0 }: { darkness: number; towerCount?: number }) {
   const tex = useMemo(() => getVillageTextures(), []);
   return (
     <group>
@@ -235,25 +298,14 @@ function Landmarks({ darkness }: { darkness: number }) {
         </mesh>
       </group>
 
-      {/* Cozy Harbor Cabin near the dock */}
-      <group position={[7.4, 0.02, 1.2]} rotation={[0, -0.65, 0]}>
-        <mesh position={[0, 0.45, 0]} castShadow receiveShadow>
-          <boxGeometry args={[1.45, 0.85, 1.15]} />
-          <meshStandardMaterial map={tex.timber} roughness={0.8} />
-        </mesh>
-        <mesh position={[0, 1.18, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-          <coneGeometry args={[1.18, 0.78, 4]} />
-          <meshStandardMaterial map={tex.shingles} color="#6d7b8c" roughness={0.72} />
-        </mesh>
-        <mesh position={[0, 1.26, 0]} rotation={[0, Math.PI / 4, 0]}>
-          <coneGeometry args={[1.02, 0.48, 4]} />
-          <meshStandardMaterial map={tex.snow} roughness={0.6} />
-        </mesh>
-        <mesh position={[0, 0.46, 0.59]}>
-          <boxGeometry args={[0.28, 0.28, 0.05]} />
-          <meshStandardMaterial color="#ffd782" emissive="#ffaa2b" emissiveIntensity={0.4 + darkness * 1.5} />
-        </mesh>
-      </group>
+      {/* Starter wooden courtyard fences */}
+      <WoodenFenceRun position={[-3.2, 0.02, -3.9]} rotationY={0.35} posts={4} />
+      <WoodenFenceRun position={[3.2, 0.02, -3.9]} rotationY={-0.35} posts={4} />
+      <WoodenFenceRun position={[-6.4, 0.02, 1.2]} rotationY={1.2} posts={4} />
+      <WoodenFenceRun position={[5.8, 0.02, 1.6]} rotationY={-1.1} posts={4} />
+
+      {/* Lighthouse only appears when the player buys a Tower */}
+      {towerCount > 0 && <ShoreLighthouse darkness={darkness} />}
 
       {/* Stone Well */}
       <group position={[2.25, 0.02, -1.6]}>
@@ -449,12 +501,14 @@ export function Terrain({
   moonPhase = 'full',
   trees = [0, 1, 2, 3, 4, 5, 6, 7],
   guardCount = 3,
+  towerCount = 0,
   onChopTree,
 }: {
   darkness: number;
   moonPhase?: 'full' | 'half';
   trees?: number[];
   guardCount?: number;
+  towerCount?: number;
   onChopTree?: (treeIndex: number) => void;
 }) {
   const tex = useMemo(() => getVillageTextures(), []);
@@ -549,7 +603,7 @@ export function Terrain({
 
       <Fountain darkness={darkness} />
       <HarborDockAndBoat />
-      <Landmarks darkness={darkness} />
+      <Landmarks darkness={darkness} towerCount={towerCount} />
       <Villagers isNight={darkness > 0.55} guardCount={guardCount} />
       <SkyBodies darkness={darkness} moonPhase={moonPhase} />
 

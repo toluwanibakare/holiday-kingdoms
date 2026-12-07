@@ -147,7 +147,10 @@ export default function App() {
       {/* Top bar once inside a room */}
       {room && (
         <header className="relative z-10 flex items-center justify-between px-4 pt-3 text-white">
-          <span className="font-black tracking-wide">🎄 Holiday Kingdoms</span>
+          <span className="flex items-center gap-2 font-display font-black tracking-wide">
+            <img src="/logo.svg" alt="" className="h-7 w-7 rounded-full shadow" />
+            Holiday Kingdoms
+          </span>
           <div className="flex items-center gap-2">
             {you && (
               <span className="rounded-full bg-black/30 px-3 py-1 text-sm font-bold">

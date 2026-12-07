@@ -12,6 +12,8 @@ import type {
 } from '../src/shared/types';
 import { BUILDINGS, characterDef, duelBonusFor, GAME_KINDS, LEVEL_BENEFITS, BUILDING_LEVEL, attackFor, defenseFor, levelForXp, strengthFor, xpToNextLevel } from '../src/shared/types';
 import { HOLIDAY_TRIVIA, NAIJA_TRIVIA } from '../src/shared/trivia';
+import { COMPUTER_KINGDOMS } from '../src/shared/bots';
+import type { BotPersonality } from '../src/shared/bots';
 import {
   HOLIDAY_WORDS, NAIJA_WORDS, MEMORY_PAIRS, WHOT_SHAPE_ICONS, buildWhotDeck,
   canFormWord, drawTiles, pickRandom, scrambleWord, shuffle, ayoInitialPits,
@@ -68,6 +70,9 @@ interface Player {
   emblem: string;
   character: CharacterId;
   isHost: boolean;
+  isBot: boolean;
+  botPersonality?: BotPersonality;
+  botSkill?: number;
   connected: boolean;
   socket: WebSocket | null;
   coins: number;
@@ -118,6 +123,7 @@ interface Room {
   questionTimer: ReturnType<typeof setTimeout> | null;
   pendingDuelTimer: ReturnType<typeof setTimeout> | null;
   duelTimer: ReturnType<typeof setTimeout> | null;
+  botTimer: ReturnType<typeof setInterval> | null;
   lastActivity: number;
   trivia: TriviaRun | null;
 }
@@ -139,6 +145,7 @@ function publicPlayer(p: Player): PlayerPublic {
   const level = p.level;
   return {
     id: p.id, name: p.name, color: p.color, emblem: p.emblem, character: p.character, isHost: p.isHost,
+    isBot: p.isBot,
     connected: p.connected, coins: p.coins, bricks: p.bricks, wood: p.wood,
     trees: [...p.trees], plotLayout: { ...p.plotLayout },
     buildings: { ...p.buildings }, buildingPoints: buildingPoints(p),
@@ -192,10 +199,12 @@ function clearTimers(room: Room) {
   if (room.questionTimer) clearTimeout(room.questionTimer);
   if (room.pendingDuelTimer) clearTimeout(room.pendingDuelTimer);
   if (room.duelTimer) clearTimeout(room.duelTimer);
+  if (room.botTimer) clearInterval(room.botTimer);
   room.roundTimer = null;
   room.questionTimer = null;
   room.pendingDuelTimer = null;
   room.duelTimer = null;
+  room.botTimer = null;
 }
 
 function giveGiftBag(room: Room, p: Player, coins: number, bricks: number, reason: string, powerChance: number) {
@@ -235,7 +244,7 @@ function createRoom(host: Player): Room {
     code, phase: 'lobby', round: 0, roundGame: null, roundEndsAt: 0, buildEndsAt: 0,
     players: new Map(), winnerId: null, duel: null, pendingDuel: null, allyInvites: [],
     log: [], roundGames: [], roundTimer: null, questionTimer: null, pendingDuelTimer: null,
-    duelTimer: null, lastActivity: now(), trivia: null,
+    duelTimer: null, botTimer: null, lastActivity: now(), trivia: null,
   };
   room.players.set(host.id, host);
   rooms.set(code, room);
@@ -270,7 +279,7 @@ const DEFAULT_PLOT_LAYOUT: Record<string, number> = {
 function newPlayer(name: string, color: string, emblem: string, isHost: boolean, character?: string): Player {
   const p: Player = {
     id: uid(), name: name.trim().slice(0, 16) || 'Player', color, emblem,
-    character: characterDef(character).id, isHost,
+    character: characterDef(character).id, isHost, isBot: false,
     connected: true, socket: null, coins: 0, bricks: 0, wood: 0,
     trees: [...DEFAULT_TREES], plotLayout: { ...DEFAULT_PLOT_LAYOUT },
     buildings: { castle: 1 }, powers: [],
@@ -304,6 +313,174 @@ function startGame(room: Room) {
   }
   log(room, 'Santa rang the bell. The game has begun!');
   startRound(room);
+  if ([...room.players.values()].some((p) => p.isBot)) {
+    room.botTimer = setInterval(() => runBotTick(room), 3500);
+  }
+}
+
+// Autonomous AI loop for computer kingdoms: scores in earn rounds, builds in build phase,
+// accepts/answers duels, and randomly attacks or allies with other kingdoms.
+function runBotTick(room: Room) {
+  if (!rooms.has(room.code) || room.phase === 'lobby' || room.phase === 'ended') return;
+  const bots = [...room.players.values()].filter((p) => p.isBot);
+  if (bots.length === 0) return;
+  let dirty = false;
+
+  // 1. Auto-accept pending duel if target is a bot
+  if (room.pendingDuel) {
+    const target = room.players.get(room.pendingDuel.targetId);
+    const challenger = room.players.get(room.pendingDuel.challengerId);
+    if (target?.isBot && challenger) {
+      if (room.pendingDuelTimer) clearTimeout(room.pendingDuelTimer);
+      startDuel(room, challenger, target);
+      return;
+    }
+  }
+
+  // 2. Answer active duel questions for any bot participant
+  if (room.duel && room.duel.status === 'active') {
+    const duel = room.duel;
+    for (const pid of [duel.challengerId, duel.targetId]) {
+      const bot = room.players.get(pid);
+      if (!bot?.isBot) continue;
+      const list = duel.answers[bot.id] || [];
+      if (list.length <= duel.questionIndex) {
+        const correct = Math.random() < (bot.botSkill ?? 0.72);
+        const ms = 1800 + Math.floor(Math.random() * 4200);
+        list.push({ correct, ms });
+        duel.answers[bot.id] = list;
+        const both = duel.answers[duel.challengerId]?.length > duel.questionIndex
+          && duel.answers[duel.targetId]?.length > duel.questionIndex;
+        if (both) {
+          if (room.duelTimer) clearTimeout(room.duelTimer);
+          advanceDuel(room);
+          return;
+        }
+        dirty = true;
+      }
+    }
+  }
+
+  // 3. Respond to incoming alliance invites aimed at bots
+  for (let i = room.allyInvites.length - 1; i >= 0; i--) {
+    const inv = room.allyInvites[i];
+    const bot = room.players.get(inv.toId);
+    const from = room.players.get(inv.fromId);
+    if (!bot?.isBot || !from) continue;
+    room.allyInvites.splice(i, 1);
+    const acceptChance = bot.botPersonality === 'aggressive' ? 0.45 : 0.82;
+    if (!bot.allyId && !from.allyId && Math.random() < acceptChance) {
+      bot.allyId = from.id;
+      from.allyId = bot.id;
+      log(room, `${bot.name} accepted ${from.name}'s alliance.`);
+    } else {
+      log(room, `${bot.name} turned down ${from.name}'s alliance.`);
+    }
+    dirty = true;
+  }
+
+  // 4. Earn phase scoring so AI kingdoms compete fairly
+  if (room.phase === 'earn') {
+    for (const bot of bots) {
+      if (Math.random() < (bot.botSkill ?? 0.72)) {
+        const gain = room.roundGame === 'ball-pool' ? 1 : 2 + Math.floor(Math.random() * 4);
+        bot.roundScore = Math.min(35, bot.roundScore + gain);
+        dirty = true;
+      }
+    }
+  }
+
+  // 5. Build phase: upgrade buildings, chop wood, arm military, and randomly duel or ally
+  if (room.phase === 'build') {
+    for (const bot of bots) {
+      if (bot.botPersonality === 'aggressive' || bot.botPersonality === 'balanced') {
+        if (!bot.militaryReady && Math.random() < 0.45) {
+          bot.militaryReady = true;
+          dirty = true;
+        }
+      }
+      // Chop a tree if low on bricks & wood
+      if (bot.trees.length > 3 && bot.bricks + bot.wood < 15 && Math.random() < 0.35) {
+        bot.trees.pop();
+        bot.wood += 15;
+        dirty = true;
+      }
+      // Try to buy one affordable unlocked building
+      const buyable = BUILDINGS.filter(
+        (b) => b.id !== 'castle'
+          && bot.level >= (BUILDING_LEVEL[b.id] || 1)
+          && bot.coins >= b.coins
+          && bot.bricks + bot.wood >= b.bricks
+      );
+      if (buyable.length > 0 && Math.random() < 0.55) {
+        const pick = buyable[Math.floor(Math.random() * buyable.length)];
+        bot.coins -= pick.coins;
+        const bUsed = Math.min(bot.bricks, pick.bricks);
+        bot.bricks -= bUsed;
+        bot.wood -= pick.bricks - bUsed;
+        bot.buildings[pick.id] = (bot.buildings[pick.id] || 0) + 1;
+        awardXp(room, bot, pick.points * 2);
+        log(room, `${bot.name} built a ${pick.name}.`);
+        dirty = true;
+      }
+
+      // Gift ally occasionally
+      if (bot.allyId && !bot.giftedThisRound && bot.coins >= 20 && Math.random() < 0.3) {
+        const ally = room.players.get(bot.allyId);
+        if (ally) {
+          const gift = Math.max(1, Math.floor(bot.coins * 0.1));
+          bot.coins -= gift;
+          ally.coins += gift;
+          bot.giftedThisRound = true;
+          log(room, `${bot.name} gifted ${gift} coins to ally ${ally.name}.`);
+          dirty = true;
+        }
+      }
+
+      // Send random alliance invite
+      if (!bot.allyId && Math.random() < (bot.botPersonality === 'friendly' ? 0.25 : 0.1)) {
+        const candidates = [...room.players.values()].filter(
+          (t) => t.id !== bot.id && t.connected && !t.allyId
+            && !room.allyInvites.some((inv) => inv.fromId === bot.id && inv.toId === t.id)
+        );
+        if (candidates.length > 0) {
+          const target = candidates[Math.floor(Math.random() * candidates.length)];
+          room.allyInvites.push({ id: uid(), fromId: bot.id, toId: target.id, expiresAt: now() + 20000 });
+          log(room, `${bot.name} invited ${target.name} to form an alliance.`);
+          dirty = true;
+        }
+      }
+    }
+
+    // Random AI duel challenge if no duel is running or pending
+    if (room.round >= 1 && !room.duel && !room.pendingDuel) {
+      const attacker = bots.find(
+        (b) => !isFrozen(room, b) && now() >= b.duelCooldownUntil
+          && Math.random() < (b.botPersonality === 'aggressive' ? 0.32 : 0.12)
+      );
+      if (attacker) {
+        const targets = [...room.players.values()].filter(
+          (t) => t.id !== attacker.id && t.connected && t.id !== attacker.allyId
+            && !isFrozen(room, t) && now() >= t.duelCooldownUntil
+        );
+        if (targets.length > 0) {
+          const target = targets[Math.floor(Math.random() * targets.length)];
+          const id = uid();
+          room.pendingDuel = { id, challengerId: attacker.id, targetId: target.id, expiresAt: now() + 15000 };
+          log(room, `${attacker.name} challenged ${target.name} to a duel.`);
+          room.pendingDuelTimer = setTimeout(() => {
+            if (room.pendingDuel && room.pendingDuel.id === id) {
+              room.pendingDuel = null;
+              broadcast(room);
+            }
+          }, 15000);
+          dirty = true;
+        }
+      }
+    }
+  }
+
+  if (dirty) broadcast(room);
 }
 
 function startRound(room: Room) {
@@ -730,6 +907,38 @@ function handleMessage(room: Room | null, ws: WebSocket, msg: ClientMsg) {
       if (!room || !player) break;
       removePlayer(room, player);
       if (rooms.has(room.code)) broadcast(room);
+      break;
+    }
+    case 'add-bot': {
+      if (!room || !player) break;
+      if (!player.isHost) { err(player, 'Only the host can add AI kingdoms.'); break; }
+      if (room.phase !== 'lobby') break;
+      const wanted = Math.max(1, Math.min(7, msg.count ?? 1));
+      const usedNames = new Set([...room.players.values()].map((x) => x.name.toLowerCase()));
+      const pool = shuffle(COMPUTER_KINGDOMS).filter((k) => !usedNames.has(k.name.toLowerCase()));
+      let added = 0;
+      for (const spec of pool) {
+        if (room.players.size >= 8 || added >= wanted) break;
+        const bot = newPlayer(spec.name, spec.color, spec.emblem, false, spec.character);
+        bot.isBot = true;
+        bot.botPersonality = spec.personality;
+        bot.botSkill = spec.skill;
+        bot.powers.push(randomPower());
+        room.players.set(bot.id, bot);
+        log(room, `${bot.name} (AI) joined the realm.`);
+        added++;
+      }
+      if (added > 0) broadcast(room);
+      break;
+    }
+    case 'remove-bot': {
+      if (!room || !player) break;
+      if (!player.isHost || room.phase !== 'lobby') break;
+      const bot = room.players.get(msg.botId);
+      if (bot?.isBot) {
+        removePlayer(room, bot);
+        broadcast(room);
+      }
       break;
     }
     case 'start-game': {

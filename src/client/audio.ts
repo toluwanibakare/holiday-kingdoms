@@ -23,22 +23,29 @@ function freqOf(name: Note): number {
   return 440 * 2 ** ((midi - 69) / 12);
 }
 
-// Jingle Bells (chorus). Public domain. Quarter note is one beat.
+// Festive Winter Kingdom Medley: Deck the Halls + We Wish You a Merry Christmas (public domain).
+// Bright celesta chime melody backed by real metallic jingling sleigh bells and warm bass.
 const JINGLE_BELLS: Step[] = [
-  ['E4', 1], ['E4', 1], ['E4', 2],
-  ['E4', 1], ['E4', 1], ['E4', 2],
-  ['E4', 1], ['G4', 1], ['C4', 1], ['D4', 1], ['E4', 4],
-  ['F4', 1], ['F4', 1], ['F4', 1], ['F4', 1],
-  ['F4', 1], ['E4', 1], ['E4', 1], ['E4', 1],
-  ['E4', 1], ['D4', 1], ['D4', 1], ['E4', 1], ['D4', 2], ['G4', 2],
-  ['E4', 1], ['E4', 1], ['E4', 2],
-  ['E4', 1], ['E4', 1], ['E4', 2],
-  ['E4', 1], ['G4', 1], ['C4', 1], ['D4', 1], ['E4', 4],
-  ['F4', 1], ['F4', 1], ['F4', 1], ['F4', 1],
-  ['F4', 1], ['E4', 1], ['E4', 1], ['E4', 1],
-  ['G4', 1], ['G4', 1], ['F4', 1], ['D4', 1], ['C4', 4],
+  // Deck the Halls (phrase A)
+  ['G5', 1.5], ['F5', 0.5], ['E5', 1], ['D5', 1],
+  ['C5', 1], ['D5', 1], ['E5', 1], ['C5', 1],
+  ['D5', 0.5], ['E5', 0.5], ['F5', 0.5], ['D5', 0.5], ['E5', 1.5], ['D5', 0.5],
+  ['C5', 1], ['B4', 1], ['C5', 2],
+  // Deck the Halls (phrase B — upbeat lift)
+  ['D5', 1.5], ['E5', 0.5], ['F5', 1], ['D5', 1],
+  ['E5', 1.5], ['F5', 0.5], ['G5', 1], ['D5', 1],
+  ['E5', 0.5], ['F5', 0.5], ['G5', 1], ['A5', 0.5], ['B5', 0.5], ['C6', 1],
+  ['B5', 1], ['A5', 1], ['G5', 2],
+  // We Wish You a Merry Christmas (bright chorus)
+  ['G4', 1], ['C5', 1], ['C5', 0.5], ['D5', 0.5], ['C5', 0.5], ['B4', 0.5],
+  ['A4', 1], ['A4', 1], ['A4', 1],
+  ['D5', 1], ['D5', 0.5], ['E5', 0.5], ['D5', 0.5], ['C5', 0.5],
+  ['B4', 1], ['G4', 1], ['G4', 1],
+  ['E5', 1], ['E5', 0.5], ['F5', 0.5], ['E5', 0.5], ['D5', 0.5],
+  ['C5', 1], ['A4', 1], ['G4', 0.5], ['G4', 0.5],
+  ['A4', 1], ['D5', 1], ['B4', 1], ['C5', 3],
 ];
-const JINGLE_BELLS_BPM = 138;
+const JINGLE_BELLS_BPM = 132;
 
 export type SfxName = 'gift' | 'coin' | 'buy' | 'win' | 'lose' | 'join' | 'round' | 'click' | 'error' | 'horn' | 'fanfare' | 'build';
 
@@ -290,7 +297,9 @@ class AudioEngine {
     const ahead = ctx.currentTime + 0.25;
 
     while (this.nextBeatTime < ahead) {
-      this.sleighTick(this.nextBeatTime);
+      // Rhythmic eighth-note sleigh bell jingle: accent on main beat, bright double-shake on offbeat.
+      this.sleighTick(this.nextBeatTime, true);
+      this.sleighTick(this.nextBeatTime + spb * 0.5, false);
       this.nextBeatTime += spb;
     }
 
@@ -299,9 +308,9 @@ class AudioEngine {
       const dur = durBeats * spb;
       if (note !== 'R') {
         const f = freqOf(note);
-        this.bell(f, this.nextNoteTime, dur * 1.05, 0.16);
-        if (Math.floor(this.beatsElapsed + 0.001) % 4 === 0) {
-          this.bass(f / 2, this.nextNoteTime, spb * 3.5);
+        this.bell(f, this.nextNoteTime, dur * 1.15, 0.14);
+        if (Math.floor(this.beatsElapsed + 0.001) % 2 === 0) {
+          this.bass(f / 4, this.nextNoteTime, spb * 1.85);
         }
       }
       this.beatsElapsed += durBeats;
@@ -352,24 +361,43 @@ class AudioEngine {
     o.stop(t + dur + 0.05);
   }
 
-  private sleighTick(t: number): void {
+  // Synthesised metallic sleigh bells: layered inharmonic bell partials + crisp shimmer shake.
+  private sleighTick(t: number, accent: boolean): void {
     const ctx = this.ctx;
-    if (!ctx || !this.musicGain || !this.noise) return;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noise;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 6500;
-    bp.Q.value = 0.7;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.045, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(this.musicGain);
-    src.start(t);
-    src.stop(t + 0.12);
+    if (!ctx || !this.musicGain) return;
+    const gainScale = accent ? 1.0 : 0.55;
+    const partials = accent ? [2520, 3290, 4210, 5480] : [2780, 3640, 4820];
+
+    for (const freq of partials) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq + (Math.random() - 0.5) * 40, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.018 * gainScale, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (accent ? 0.19 : 0.11));
+      osc.connect(g);
+      g.connect(this.musicGain);
+      osc.start(t);
+      osc.stop(t + 0.22);
+    }
+
+    if (this.noise) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 5800;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.04 * gainScale, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (accent ? 0.14 : 0.08));
+      src.connect(hp);
+      hp.connect(g);
+      g.connect(this.musicGain);
+      src.start(t);
+      src.stop(t + 0.16);
+    }
   }
 
   playSfx(name: SfxName): void {

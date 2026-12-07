@@ -18,7 +18,7 @@ export const OBSTACLES: Circle[] = [
   ...Object.values(VILLAGE_PLOTS).map((p) => ({ x: p.position[0], z: p.position[2], r: p.radius })),
   { x: 0, z: 0.35, r: 1.3 }, // central fountain
   { x: 2.25, z: -1.6, r: 0.65 }, // stone well
-  { x: -3.05, z: 4.3, r: 1.0 }, // Santa's sleigh
+  { x: 1.8, z: 8.2, r: 1.0 }, // Santa's sleigh and 4 reindeer in the open south meadow
   { x: -7.9, z: -5.6, r: 0.65 }, // treehouse: at ground level only the trunk blocks
   { x: 7.4, z: 1.2, r: 1.0 }, // harbor cabin
   { x: -7.6, z: 2.9, r: 1.4 }, // winter farm patch
