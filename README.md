@@ -1,155 +1,244 @@
-# Holiday Kingdoms
+<p align="center">
+  <img src="public/logo.svg" alt="Holiday Kingdoms logo" width="96" height="96" />
+</p>
 
-A real-time multiplayer family game for the **Netlify Unwrapped** hackathon,
-Track 1 (Dec 1-7, 2026), theme **Games**. Built with **Netlify Server** as the
-core primitive.
+<h1 align="center">Holiday Kingdoms</h1>
 
-Everyone joins from their phone. Each player raises a snowy holiday kingdom,
-earns coins and bricks in quick holiday rounds, spends them on buildings,
-challenges rivals to duels, forms alliances, and climbs a live leaderboard.
-The biggest kingdom at the end is crowned **Holiday Monarch**. The kingdom
-is a village you can see, Clash of Clans style, with your buildings standing
-on snowy ground, and Santa says ho ho ho when he brings a gift bag.
+<p align="center">
+  A real-time 3D multiplayer family strategy and mini-game showdown built for the <strong>Netlify Unwrapped</strong> hackathon (Track 1: Games), powered by <strong>Netlify Server</strong> WebSockets.
+</p>
 
-## How a game works
+---
 
-- **Lobby:** the host creates a room and shares a 4-letter code. 2 to 8
-  players join, pick a kingdom colour and emblem. Santa brings every kingdom
-  a first gift bag with a starting power.
-- **Earn rounds (5 per game):** all players play at once. The round is drawn
-  from a pool of nine games, no repeats in one game: Holiday Trivia, Naija
-  Trivia, Word Scramble, Memory Match, Ball Pool, Naija Ludo, Naija Whot,
-  Scrabble, Ayo. Winners get a Santa gift bag with coins, bricks, and
-  sometimes a power.
-- **Build phase (after each round):** spend coins and bricks on buildings.
-  Cottage (+5 pts), Bakery (+10), Market (+15, earns 5 coins a round),
-  Tower (+20, halves what a duel can steal), Castle (+40).
-- **Duels:** challenge any rival to 3 quick trivia questions. The winner
-  steals 15% of the loser's coins (7% if they have a Tower). A Shield power
-  blocks one steal. Duels open after the first round, with a 60 second
-  cooldown.
-- **Alliances:** invite a rival to ally. Allies cannot duel each other and
-  can gift up to 10% of their coins once a round.
-- **Powers (from Santa's gift bags, max 2 held):** Shield, Double Coins,
-  Brick Bonus (+20 bricks), Freeze (one rival cannot duel for a round).
-- **End:** after the 5th round and a final build phase, or when the host ends
-  the game early, the kingdom with the most points is crowned Holiday
-  Monarch. Rematch starts a fresh game in the same room.
+## Overview
 
-Kingdom points are building points + coins held + duel wins. The server is
-the authority for all scoring; the client never trusts its own score.
+**Holiday Kingdoms** is a browser-first, no-install multiplayer game designed for family game night on phones, tablets, and laptops.
 
-## Controls
+You open directly onto a live, rotating **3D snowy island village** where every player begins on a fresh slate with a starter Castle, wooden courtyard fences, standing pine trees, a sculpted **Kingdom Emblem Statue**, animated villagers, patrolling guards, and **Santa Claus with his 4-reindeer chariot**. Across five fast rounds, everyone plays holiday and Naija mini-games at the same time to earn **Coins**, **Bricks**, and **Santa Gift Bags**, then spends resources to build and rearrange their 3D kingdom, chop pine trees for **Wood** (balancing harvest against tree defense), arm their military, scout and duel rivals, ally with family, and race to be crowned **Holiday Monarch**.
 
-Everything is tap or click, built for phones first. No keyboard is needed
-except where a game asks you to type: Word Scramble and Scrabble take typed
-answers, trivia is four big answer buttons.
+---
 
-- **Join or host:** tap Create Room for a 4-letter code, or enter a code to
-  join. Pick a name, a kingdom colour and an emblem.
-- **Build:** tap a building card in the build phase, then Buy. Tap a
-  building in your village to see what it does.
-- **Duel:** tap Duel on a rival's card, then answer the 3 questions fast.
-- **Ally:** tap Ally on a rival's card to send an invite. Tap Accept on an
-  invite to ally. Allies can gift coins to each other once a round.
-- **Powers:** tap a power on your kingdom card to use it.
-- **Sound:** the mute toggle in the HUD silences Santa's ho ho ho, the
-  jingles and all sound effects. Sounds are made in code with the Web Audio
-  API and speech synthesis, so there are no audio files.
+## Key Features
 
-## Game content
+### 1. Live 3D Snowy Village (Three.js + Blender GLB)
+- **Immediate 3D Entry:** Launching the app opens straight onto a full-viewport (`100dvh`) rotating 3D snowy island rather than a static form.
+- **Blender GLB Assets + Procedural Fallbacks:** Custom Blender models in `public/models/` (`castle`, `cottage`, `bakery`, `market`, `tower`, plus `santa`, `pip`, `villager`, `guard`, and `monarch` characters) load automatically via `GltfModels.tsx` with built-in procedural Three.js fallbacks so the scene never breaks.
+- **Painterly PBR Textures & GLSL Water:** Procedural canvas textures for snow, cobble, chiseled stone masonry, timber planks, roof shingles, and frosted turf, paired with a custom GLSL animated ice-water shader, ACES Filmic tone mapping, and soft round snow particles with ground touchdown puffs.
+- **Autonomous Day/Night & Sun/Moon Cycle:** Smooth 4-minute day-to-night cycle alternating **Full Moon** and **Half Moon** nights. At night, villagers wind down while guards continue patrolling, windows glow warm gold, and Watch Towers / Shore Lighthouses push back the dark.
+- **Interactive World Mechanics:**
+  - **Kingdom Emblem Statue:** Displays a 3D sculpted monument on the central plaza matching your chosen emblem and kingdom color.
+  - **Choppable Pine Trees & Defense Trade-off:** Tap standing pine trees to chop them for **+15 Wood** (usable alongside Bricks for building), or keep them standing for **+3% steal protection** per tree.
+  - **Rearrange Kingdom Plots:** Toggle **Move** in the upgrade dock to swap building positions anywhere across the five island plots.
+  - **Santa's 4-Reindeer Chariot:** Parked in the open southern meadow with animated idle motions and interactive reindeer snort + sleigh-bell audio.
+  - **Neighboring Kingdoms & Ally Visiting:** In multiplayer rooms, other players appear as distant snowy islands across the sea with floating username badges. Allies can be visited directly in 3D.
+- **Device-Specific Framing:** Portrait mode on phones frames the island vertically with compact bottom sheets; landscape mode on tablets and laptops opens a wide panoramic vista with side-docked panels.
 
-- Holiday Trivia: 60 questions. Naija Trivia: 30 questions. Every answer
-  was checked against known facts.
-- Word Scramble: 40 holiday words and 30 Naija and Pidgin words.
-- Naija Whot uses the standard 54-card Whot deck, with the usual special
-  cards: 1 Hold On, 2 Pick Two, 5 Pick Three, 8 Suspension, 14 General
-  Market, 20 Whot.
-- Scrabble uses the standard English tile distribution and a bundled word
-  list for validation.
-- Ayo starts with the standard 12 pits of 4 seeds.
+### 2. Storybook Onboarding Flow
+- **Story Mode (`StoryOverlay.tsx`):** Three-beat storybook parchment dialogue featuring **Elder Claus**, **Pip the Builder**, and **Captain Frost** with sculpted cloud speech bubbles, typewriter cadence, clickable progress pips, and keyboard shortcuts (`ArrowLeft`, `ArrowRight`, `Enter`, `Escape`).
+- **Scroll-Free First-Run Guide (`FirstRunGuide.tsx`):** Compact 2x2 visual overview shown once to new players and replayable anytime.
+- **2-Step Kingdom Setup:** Clean zero-scroll card (`1. Ruler & Room` and `2. Crest & Hero`) where colour, emblem, and character changes update the 3D plaza statue and hero live.
 
-## Run it locally
+### 3. 20 Preset Computer (AI) Kingdoms
+- Includes **20 distinct AI kingdoms** in `src/shared/bots.ts` (*Frostspire*, *Tinselholm*, *Jollof Keep*, *Suya Bastion*, *Northstar*, *Kano Citadel*, *Lagos Frost*, *Wintercrown*, and more) with four personalities: `aggressive`, `friendly`, `builder`, and `balanced`.
+- Hosts can add 1 or 3 AI kingdoms at a time (up to 8 total players per room) directly in the lobby, making solo play or small-group family games immediately lively.
+- AI kingdoms autonomously score in earn rounds, chop wood, construct buildings, arm for war, accept and answer duels, challenge rivals, send/accept alliance invites, and gift coins to allies.
 
-Prerequisites: Node.js 24 or later, npm.
+### 4. Core Game Loop & Progression
+- **Lobby (2 to 8 Players):** Host gets a 4-letter pairing code. Every player picks a name, kingdom color, emblem, and 3D character, and receives a starting Santa Gift Bag.
+- **5 Earn Rounds (9 Mini-Games, No Repeats):**
 
-```sh
-npm install
-npm run dev:server   # game server on http://localhost:8787, WS at /ws
-npm run dev          # Vite dev server on http://localhost:5173
+| Mini-Game | Pays | Gameplay |
+| :--- | :--- | :--- |
+| **Holiday Trivia** | Coins | 5 questions (from a 60-question bank), 10 seconds each, speed bonus |
+| **Naija Trivia** | Coins | 5 questions (30-question Nigerian culture, food, music & slang bank) |
+| **Word Scramble** | Bricks | Unscramble 5 holiday and Naija/Pidgin words against the clock |
+| **Memory Match** | Coins | Flip cards to match 8 holiday pairs in 45 seconds |
+| **Ball Pool** | Coins | 8-ball style pocket game on canvas with live server score reporting |
+| **Naija Ludo** | Bricks | Fast Ludo race with star-tile boosts |
+| **Naija Whot** | Coins | 54-card Whot race with special cards (1 Hold On, 2 Pick Two, 5 Pick Three, 8 Suspension, 14 General Market, 20 Whot) |
+| **Scrabble** | Bricks | 7 English letter tiles, form valid words checked against bundled dictionary |
+| **Ayo** | Coins | 12-pit mancala seed-sowing race |
+
+- **Build Phase (45 Seconds per Round):**
+
+| Building | Cost | Points | Special Effect |
+| :--- | :--- | :--- | :--- |
+| **Castle** | Starter | +40 | Starting keep for every player (grows visually with kingdom level) |
+| **Cottage** | 10 Coins | +5 | Fast early points and village growth |
+| **Bakery** | 25 Coins, 10 Bricks/Wood | +10 | Cozy village expansion |
+| **Market** | 40 Coins, 20 Bricks/Wood | +15 | Earns +5 bonus coins every round |
+| **Watch Tower** | 50 Coins, 30 Bricks/Wood | +20 | Halves duel coin steals, raises the Shore Lighthouse, and reduces night darkness |
+
+- **Kingdom Levels, XP & Military War Footing:** Building and winning rounds awards XP to level up your kingdom (unlocking stronger guards and higher attack/defense). Toggle **Military Ready** to fight at full defensive strength when scouted or challenged.
+- **Duels, Alliances & Santa Powers:**
+  - **Duels:** Head-to-head 3-question speed showdown (opens after Round 1, 60s cooldown). Winner steals 15% of the loser's coins (reduced by Tower and standing pine trees, or blocked by a Shield).
+  - **Alliances:** Pair with one ally to prevent duels against each other, visit their 3D village, and gift up to 10% of your coins once per round.
+  - **Santa Powers (max 2 held):** `Shield`, `Double Coins`, `Brick Bonus (+20)`, and `Freeze` (blocks a rival from dueling for one round).
+
+### 5. Synthesised Web Audio & Spatial Ambience
+- Zero downloaded audio files: everything is synthesised in `src/client/audio.ts` via the Web Audio API and browser speech synthesis.
+- **Theme Track:** Upbeat **Winter Kingdom Medley** (*Deck the Halls* + *We Wish You a Merry Christmas*) with layered metallic sleigh bells jingling on every eighth-note pulse.
+- **Spatial Village Ambience:** Camera position and zoom crossfade wind, plaza murmur, icy cove water, and market bustle.
+- **SFX & Voice:** Santa's `Ho ho ho!`, reindeer snorts, hammer build thuds, coin chimes, duel horn, and crowning fanfare (all controlled by the HUD mute toggle).
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Client["Browser Client (React 18 + Vite + Three.js / R3F)"]
+    UI["Screens, Story Mode, First-Run Guide, Mini-Games, Effects"]
+    Scene["3D Snowy Village (GLB + Procedural, Shaders, Collision, Ambience)"]
+    Audio["Web Audio Engine (Medley, Sleigh Bells, Spatial Ambience, SFX)"]
+    WSClient["WebSocket Client (src/client/ws.ts)"]
+  end
+
+  subgraph Server["Netlify Server / Local Node (ws)"]
+    Entry["netlify/server/index.ts | server/local.ts"]
+    Engine["Authoritative Engine (server/engine.ts)"]
+    Bots["20 AI Kingdoms Loop (src/shared/bots.ts)"]
+  end
+
+  UI <--> Scene
+  UI <--> Audio
+  UI <--> WSClient
+  WSClient <-->|"/ws (JSON Protocol)"| Entry
+  Entry <--> Engine
+  Engine <--> Bots
 ```
 
-Open http://localhost:5173 in two or more browser windows (or on your phone
-on the same network, using your machine's address) and play.
+### Server Authority
+All scoring, trivia answer keys, word validation, resource deductions, XP/levels, duel resolution, and AI bot actions live strictly in `server/engine.ts`. Trivia answers are stripped (`PublicTriviaQuestion`) before broadcasting to clients.
 
-The same server code runs locally and on Netlify: `server/engine.ts` holds
-all game logic, `server/local.ts` runs it on plain Node + `ws` for local
-development, and `netlify/server/index.ts` is the Netlify Server entry.
+---
 
-You can also run the whole thing the official way with the Netlify CLI
-(version 27.17.0 or later), which serves the site and the server together:
+## Tech Stack
 
-```sh
+| Layer | Technology |
+| :--- | :--- |
+| **Frontend** | React 18, TypeScript 5.6, Vite 6, Tailwind CSS 4 |
+| **3D Engine** | Three.js, `@react-three/fiber`, `@react-three/drei`, Blender `.glb` assets |
+| **Real-Time Backend** | **Netlify Server** (`@netlify/server`), Node.js 24, `ws` WebSockets |
+| **Audio** | Native Web Audio API + Web Speech API |
+| **Testing** | Scripted WebSocket E2E flow (`tsx`), 3D collision verifier, Playwright screenshot driver |
+
+---
+
+## Project Structure
+
+```text
+netlify/server/index.ts         Netlify Server entry (exports createGameServer())
+netlify.toml                    Build config, Node 24, region fra, scale.max = 1
+server/
+  engine.ts                     Authoritative multiplayer engine + AI kingdom loop
+  local.ts                      Local Node + ws dev server (port 8787)
+public/
+  favicon.svg                   Royal winter shield favicon
+  logo.svg                      Holiday Kingdoms crest logo
+  models/                       Blender GLB buildings & characters
+src/
+  App.tsx                       App root, theme transitions, audio hooks, modals
+  index.css                     Tailwind v4, typography, animations & bursts
+  shared/
+    types.ts                    Shared protocol, buildings, levels, scouting formulas
+    bots.ts                     20 preset Computer (AI) Kingdoms
+    data.ts                     Word lists, Whot deck, Scrabble tiles, Ayo helpers
+    trivia.ts                   60 Holiday + 30 Naija verified trivia questions
+    wordlist.json               Bundled English Scrabble dictionary
+  client/
+    screens.tsx                 Home (3D village + 2-step setup), Lobby, Earn, Build, End
+    games.tsx                   All 9 earn-round mini-games
+    ui.tsx                      HUD components, KingdomCard, Leaderboard, Rivals, DuelOverlay
+    effects.tsx                 Animated CoinCounter, sparkle/coin bursts
+    audio.ts                    Festive medley, jingling bells, spatial ambience, SFX
+    ws.ts                       Reconnecting WebSocket hook
+    village3d/
+      VillageScene.tsx          R3F Canvas, ACES lighting, responsive camera, HUD & Move mode
+      Terrain.tsx               PBR snowy island, GLSL water, choppable trees, Sun/Moon, Lighthouse
+      Buildings3D.tsx           GLB + procedural buildings, build-pop animations, tower beacons
+      Villagers.tsx             Patrolling villagers/guards, activities, Santa & 4-reindeer chariot
+      EmblemStatue.tsx          Central 3D monument for the chosen kingdom emblem
+      NeighborKingdoms.tsx      Distant player islands with hovering username tags
+      StoryOverlay.tsx          Storybook parchment dialogue & portraits
+      FirstRunGuide.tsx         Scroll-free 2x2 onboarding guide
+      GltfModels.tsx            GLB loader with caching & procedural fallback
+      collision.ts              2D obstacle & walker separation solver
+      textures.ts               Procedural PBR CanvasTextures & GLSL ice-water shader
+      orientation.ts            Portrait (mobile) vs landscape (tablet/laptop) camera presets
+      layout.ts                 Plot coordinates and dynamic plot-swap resolver
+scripts/
+  test-flow.ts                  Full 5-round scripted multiplayer E2E test
+  check-collision.ts            3D village obstacle & character collision verifier
+  smoke.ts                      Quick server health & WebSocket smoke test
+  shot.py / shots-flow.py       Playwright screenshot capture utilities
+```
+
+---
+
+## Getting Started Locally
+
+### Prerequisites
+- **Node.js 24+** and **npm**
+
+### Install & Run
+
+```bash
+npm install
+
+# Terminal 1: Authoritative WebSocket game server (http://localhost:8787, WS at /ws)
+npm run dev:server
+
+# Terminal 2: Vite frontend dev server (http://localhost:5173)
+npm run dev
+```
+
+Open `http://localhost:5173` in your browser. Create a room and either join from a second tab/phone using the 4-letter room code, or click **`+ Add AI Kingdom`** in the lobby to play immediately against computer kingdoms.
+
+### Run via Netlify CLI
+
+```bash
 npx netlify dev
 ```
 
-## Deploy to Netlify
+---
 
-See [DEPLOY.md](DEPLOY.md) for the full deploy steps: checking the team is
-on a credit-based plan, importing the GitHub repo, build settings
-(`npm run build`, publish `dist`, Node 24), and verifying the live site.
-No environment variables are needed. Netlify detects
-`netlify/server/index.ts` during the build, bundles the server, and deploys
-it together with the site, so the client connects to `/ws` on the same
-origin with no extra config. Every deploy, including deploy previews, gets
-its own server.
+## Scripts & Verification
 
-Game rooms live in the server instance's memory. On the free plan there is
-exactly one instance, so every player in a room always reaches the same
-room state. Rooms expire after 30 minutes without activity.
+| Command | Description |
+| :--- | :--- |
+| `npm run dev` | Start Vite frontend dev server (proxies `/ws` to `localhost:8787`) |
+| `npm run dev:server` | Start local Node + WebSocket server with live reload |
+| `npm run build` | Type-check (`tsc -b`) and build production bundle into `dist/` |
+| `npm run preview` | Preview the built `dist/` bundle locally |
+| `npm run test:flow` | Run scripted 2-client end-to-end 5-round multiplayer test (requires `dev:server`) |
+| `npx tsx scripts/check-collision.ts` | Verify 3D walker paths against village obstacles |
 
-## Test the full game flow
+---
 
-`scripts/test-flow.ts` plays a complete 5-round game with two scripted
-WebSocket clients against the local server and checks every step: room
-create/join, join and start errors, an earn round, Santa gift bags, a
-building buy, the live leaderboard, a duel, an alliance with a gift, a
-power use, natural game end with a Holiday Monarch, rematch, and the host
-end-game path.
+## Deploying to Netlify
 
-```sh
-npm run dev:server   # in one terminal
-npm run test:flow    # in another; takes about 8 minutes for a full game
-```
+Full step-by-step instructions live in [DEPLOY.md](DEPLOY.md). Summary:
 
-Screenshots of each screen (desktop and phone widths) live in
-`screenshots/`. Capture them with:
+1. Ensure your Netlify team is on a **credit-based plan** (required for Netlify Server).
+2. Import this GitHub repository (`main` branch) in the Netlify dashboard.
+3. Netlify automatically reads [netlify.toml](netlify.toml):
+   - Build command: `npm run build`
+   - Publish directory: `dist`
+   - Node version: `24`
+   - Server entry: `netlify/server/index.ts`
+   - Region: `fra`, `scale.max = 1` (keeps all in-memory rooms on a single instance)
+4. No environment variables or secrets are required.
 
-```sh
-~/workspace/dev3pack/video/venv/bin/python scripts/shots-flow.py
-```
+---
 
-## Project layout
+## Known Limitations
 
-```text
-netlify/server/index.ts   Netlify Server entry (exports the game server)
-server/engine.ts          All game logic: rooms, rounds, duels, alliances
-server/local.ts           Local dev entry (plain Node + ws, port 8787)
-src/shared/               Types, message protocol, trivia and word banks
-src/client/               React UI: screens, mini-games, kingdom card
-src/App.tsx               App root, snowy day-and-night theme
-scripts/test-flow.ts      Scripted end-to-end flow test
-scripts/shot.py           Single-screen screenshot helper
-scripts/shots-flow.py     Full-game screenshot driver (Playwright)
-screenshots/               Screen captures, desktop and phone widths
-```
+- **In-Memory Rooms:** Active rooms live in server instance memory (`scale.max = 1`) and expire after 30 minutes of inactivity. Restarting the server clears in-progress games.
+- **Clock/Race Mini-Games:** Naija Ludo, Whot, Scrabble, and Ayo are streamlined race/clock editions built for 60-second family rounds rather than full board sessions.
 
-## Known limits
+---
 
-- Rooms live only in server memory. Restarting the server ends every game
-  in progress, and there is no persistence across games.
-- One server instance holds all rooms. That fits the free plan (1 instance),
-  but the game is not designed to share rooms across instances.
-- The mini-games are simplified race and clock versions (Naija Ludo is a
-  race, Whot and Scrabble are played against the clock). Full board play
-  is out of scope for this version.
+## License
+
+MIT License. See [LICENSE](LICENSE) for details.
