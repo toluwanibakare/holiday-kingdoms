@@ -139,7 +139,12 @@ function buildingPoints(p: Player): number {
   return pts;
 }
 function kingdomPoints(p: Player): number {
-  return buildingPoints(p) + p.coins + p.duelWins;
+  // Coins are currency, not points. Counting them here meant buying a
+  // building cost more points in spent coins than it gained, so the
+  // displayed total fell (or never ticked up) on a purchase. Buildings
+  // and duel wins are the score, so a purchase now raises the displayed
+  // total by exactly the building's advertised points, immediately.
+  return buildingPoints(p) + p.duelWins;
 }
 function publicPlayer(p: Player): PlayerPublic {
   const level = p.level;
@@ -680,12 +685,14 @@ function endRound(room: Room) {
     results.push({ playerId: p.id, name: p.name, score, coins, bricks, winner: false });
   }
 
-  // Round winner: highest score. Ties go to the first with that score.
+  // Round winner: the single highest score. A tie, including 0-0, has no
+  // winner: nobody is crowned round winner without outscoring everyone.
   let best = -1;
   let winnerId: string | null = null;
   for (const r of results) {
     if (r.score > best) { best = r.score; winnerId = r.playerId; }
   }
+  if (best <= 0 || results.filter((r) => r.score === best).length > 1) winnerId = null;
   for (const r of results) r.winner = r.playerId === winnerId;
   if (winnerId) {
     const w = room.players.get(winnerId);

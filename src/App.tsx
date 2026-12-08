@@ -124,6 +124,22 @@ export default function App() {
     prevPendingDuel.current = pd ? pd.id : null;
   }, [room, youId]);
 
+  // A gift bag or level-up card must never cover a timed round: if one is
+  // still open when a new round starts (or the game ends), close it. The
+  // gift itself was already credited when it arrived, so closing the card
+  // loses nothing.
+  const prevModalPhase = useRef(room?.phase);
+  useEffect(() => {
+    const phase = room?.phase;
+    if (phase !== prevModalPhase.current) {
+      prevModalPhase.current = phase;
+      if (phase === 'earn' || phase === 'ended') {
+        sock.dismissGiftBag();
+        sock.dismissLevelUp();
+      }
+    }
+  }, [room?.phase]);
+
   // Crowning: a victory fanfare on the end screen.
   const prevEndPhase = useRef(false);
   useEffect(() => {

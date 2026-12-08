@@ -192,7 +192,7 @@ function ProceduralFigure({ route }: { route: VillagerRoute }) {
 
 function ChatBubble({ line }: { line: string }) {
   return (
-    <Html position={[0, 1.3, 0]} center distanceFactor={14} zIndexRange={[40, 0]} style={{ pointerEvents: 'none' }}>
+    <Html position={[0, 1.3, 0]} center distanceFactor={14} zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
       <div className="relative w-max max-w-[150px] rounded-2xl bg-white px-2.5 py-1.5 text-center text-[11px] font-bold leading-snug text-slate-800 shadow-lg">
         {line}
         <span className="absolute -bottom-[5px] left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 bg-white" />

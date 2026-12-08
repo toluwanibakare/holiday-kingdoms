@@ -134,8 +134,8 @@ export function GiftBagModal({ bag, onClose }: { bag: GiftBag; onClose: () => vo
   if (bag.power) lines.push(`a ${POWER_NAMES[bag.power]} power`);
   const what = lines.length > 0 ? lines.join(' and ') : 'a little holiday cheer';
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="animate-fade-in-up relative w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl">
+    <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="animate-fade-in-up pointer-events-auto relative w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl">
         <div className="animate-bag-pop relative text-7xl">
           {opened ? '🎁' : '🎅'}
           {opened && (bag.coins > 0 || bag.bricks > 0) && (
@@ -178,8 +178,8 @@ export function GiftBagModal({ bag, onClose }: { bag: GiftBag; onClose: () => vo
 // ---- Level up modal: a new level, its benefits, and a celebration ----
 export function LevelUpModal({ levelUp, onClose }: { levelUp: { level: number; benefits: string[] }; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/60 p-4">
-      <div className="animate-fade-in-up relative w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl">
+    <div className="pointer-events-none fixed inset-0 z-[55] flex items-center justify-center p-4">
+      <div className="animate-fade-in-up pointer-events-auto relative w-full max-w-sm rounded-3xl bg-[#fdf8ec] p-6 text-center shadow-2xl">
         <div className="animate-bag-pop relative text-7xl">
           👑
           <SparkleBurst count={10} />

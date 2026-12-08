@@ -130,7 +130,7 @@ leaderboard. The biggest kingdom at the end is crowned Holiday Monarch.
    - Buildings: Cottage (cheap, +5 pts), Bakery (+10 pts), Market (+15 pts, +5 coins per
      round), Tower (+20 pts, defence: halves what a duel can steal from you), Castle
      (+40 pts, expensive). A player's kingdom card shows their buildings.
-   - Kingdom points = sum of building points + coins held + duel wins.
+   - Kingdom points = sum of building points + duel wins. Coins are currency, not points, so buying a building always raises the total by its advertised points.
 4. **Duels** (any time after round 1):
    - Challenge any rival to a head-to-head quick round: 3 trivia questions, fastest
      correct answers win. Winner steals 15% of the loser's coins (halved to ~7% if the

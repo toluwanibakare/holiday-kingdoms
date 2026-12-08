@@ -581,6 +581,7 @@ export function BuildScreen({ sock }: { sock: GameSocket }) {
   if (!you) return null;
   const isLast = room.round >= room.roundTotal;
   const myResult = lastResult?.results.find((r) => r.playerId === you.id);
+  const tied = !!lastResult && !lastResult.results.some((r) => r.winner);
   const darkness = room.round / 5;
   const visitingPlayer = visitingId ? room.players.find((p) => p.id === visitingId) : null;
   const activeVillage = visitingPlayer && visitingPlayer.id === you.allyId ? visitingPlayer : you;
@@ -614,16 +615,24 @@ export function BuildScreen({ sock }: { sock: GameSocket }) {
       {myResult && (
         <div className="mt-3 rounded-3xl border-2 border-amber-300/50 bg-amber-400/20 p-3 text-white">
           <p className="font-bold">
-            {myResult.winner ? '🏆 You won the round! ' : ''}Santa delivered {myResult.coins} coins and {myResult.bricks} bricks to your kingdom.
+            {myResult.winner ? '🏆 You won the round! ' : tied ? "🤝 It's a tie! " : ''}Santa delivered {myResult.coins} coins and {myResult.bricks} bricks to your kingdom.
           </p>
           {lastResult && (
             <div className="mt-2 space-y-0.5 text-sm">
-              {lastResult.results.map((r) => (
-                <div key={r.playerId} className="flex justify-between">
-                  <span>{r.name} {r.winner ? '👑' : ''}</span>
-                  <span>{r.score} pts · 🪙 {r.coins} · 🧱 {r.bricks}</span>
-                </div>
-              ))}
+              {lastResult.results.map((r) => {
+                // Show each kingdom's live totals, not the round snapshot, so
+                // this line always agrees with the kingdom card below.
+                const live = room.players.find((p) => p.id === r.playerId);
+                const pts = live ? live.kingdomPoints : r.score;
+                const coins = live ? live.coins : r.coins;
+                const bricks = live ? live.bricks : r.bricks;
+                return (
+                  <div key={r.playerId} className="flex justify-between">
+                    <span>{r.name} {r.winner ? '👑' : ''}</span>
+                    <span>{pts} pts · 🪙 {coins} · 🧱 {bricks}</span>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
